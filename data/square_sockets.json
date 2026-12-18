@@ -1,0 +1,600 @@
+{
+  "anchor": "Tiananmen_platform center (0, 0, 1043.0), south wall Z=1061.53",
+  "total_triangles": 4165275,
+  "total_opt_kb": 66265.4,
+  "modules": {
+    "sq_plaza_monument": {
+      "stem": "sq_plaza_monument",
+      "triangles": 1162685,
+      "raw_kb": 107146.1,
+      "opt_kb": 35613.8,
+      "sockets": [
+        {
+          "name": "socket_sq_main_flag",
+          "world_xyz": [
+            0.0,
+            29.58,
+            1213.0
+          ],
+          "rot_y_deg": 0.0,
+          "recommended_size_xyz": [
+            5.0,
+            3.3,
+            0.2
+          ],
+          "note": "Main 5.0m x 3.3m Five-Star Red Flag attachment on 30m flagpole"
+        },
+        {
+          "name": "socket_sq_monument_relief_n1_left",
+          "world_xyz": [
+            -5.5,
+            6.3,
+            1498.94
+          ],
+          "rot_y_deg": 180.0,
+          "recommended_size_xyz": [
+            3.4,
+            1.92,
+            0.22
+          ],
+          "note": "Monument Hanbaiyu bas-relief panel n1_left (3.4m x 1.92m)"
+        },
+        {
+          "name": "socket_sq_monument_relief_n2_center",
+          "world_xyz": [
+            0.0,
+            6.3,
+            1498.94
+          ],
+          "rot_y_deg": 180.0,
+          "recommended_size_xyz": [
+            6.4,
+            1.92,
+            0.22
+          ],
+          "note": "Monument Hanbaiyu bas-relief panel n2_center (6.4m x 1.92m)"
+        },
+        {
+          "name": "socket_sq_monument_relief_n3_right",
+          "world_xyz": [
+            5.5,
+            6.3,
+            1498.94
+          ],
+          "rot_y_deg": 180.0,
+          "recommended_size_xyz": [
+            3.4,
+            1.92,
+            0.22
+          ],
+          "note": "Monument Hanbaiyu bas-relief panel n3_right (3.4m x 1.92m)"
+        },
+        {
+          "name": "socket_sq_monument_relief_s1_left",
+          "world_xyz": [
+            5.5,
+            6.3,
+            1513.06
+          ],
+          "rot_y_deg": 0.0,
+          "recommended_size_xyz": [
+            3.4,
+            1.92,
+            0.22
+          ],
+          "note": "Monument Hanbaiyu bas-relief panel s1_left (3.4m x 1.92m)"
+        },
+        {
+          "name": "socket_sq_monument_relief_s2_center",
+          "world_xyz": [
+            0.0,
+            6.3,
+            1513.06
+          ],
+          "rot_y_deg": 0.0,
+          "recommended_size_xyz": [
+            6.4,
+            1.92,
+            0.22
+          ],
+          "note": "Monument Hanbaiyu bas-relief panel s2_center (6.4m x 1.92m)"
+        },
+        {
+          "name": "socket_sq_monument_relief_s3_right",
+          "world_xyz": [
+            -5.5,
+            6.3,
+            1513.06
+          ],
+          "rot_y_deg": 0.0,
+          "recommended_size_xyz": [
+            3.4,
+            1.92,
+            0.22
+          ],
+          "note": "Monument Hanbaiyu bas-relief panel s3_right (3.4m x 1.92m)"
+        },
+        {
+          "name": "socket_sq_monument_relief_e1",
+          "world_xyz": [
+            8.46,
+            6.3,
+            1502.8
+          ],
+          "rot_y_deg": 90.0,
+          "recommended_size_xyz": [
+            5.6,
+            1.92,
+            0.22
+          ],
+          "note": "Monument Hanbaiyu bas-relief panel e1 (5.6m x 1.92m)"
+        },
+        {
+          "name": "socket_sq_monument_relief_e2",
+          "world_xyz": [
+            8.46,
+            6.3,
+            1509.2
+          ],
+          "rot_y_deg": 90.0,
+          "recommended_size_xyz": [
+            5.6,
+            1.92,
+            0.22
+          ],
+          "note": "Monument Hanbaiyu bas-relief panel e2 (5.6m x 1.92m)"
+        },
+        {
+          "name": "socket_sq_monument_relief_w1",
+          "world_xyz": [
+            -8.46,
+            6.3,
+            1502.8
+          ],
+          "rot_y_deg": -90.0,
+          "recommended_size_xyz": [
+            5.6,
+            1.92,
+            0.22
+          ],
+          "note": "Monument Hanbaiyu bas-relief panel w1 (5.6m x 1.92m)"
+        },
+        {
+          "name": "socket_sq_monument_relief_w2",
+          "world_xyz": [
+            -8.46,
+            6.3,
+            1509.2
+          ],
+          "rot_y_deg": -90.0,
+          "recommended_size_xyz": [
+            5.6,
+            1.92,
+            0.22
+          ],
+          "note": "Monument Hanbaiyu bas-relief panel w2 (5.6m x 1.92m)"
+        }
+      ]
+    },
+    "sq_memorial_zhengyang": {
+      "stem": "sq_memorial_zhengyang",
+      "triangles": 2566228,
+      "raw_kb": 250085.2,
+      "opt_kb": 25703.1,
+      "sockets": [
+        {
+          "name": "socket_sq_memorial_group_nw",
+          "world_xyz": [
+            -35.5,
+            2.3,
+            1665.0
+          ],
+          "rot_y_deg": 180.0,
+          "recommended_size_xyz": [
+            12.6,
+            6.8,
+            4.4
+          ],
+          "note": "毛主席纪念堂北面西侧大型群雕（社会主义革命和建设）"
+        },
+        {
+          "name": "socket_sq_memorial_group_ne",
+          "world_xyz": [
+            35.5,
+            2.3,
+            1665.0
+          ],
+          "rot_y_deg": 180.0,
+          "recommended_size_xyz": [
+            12.6,
+            6.8,
+            4.4
+          ],
+          "note": "毛主席纪念堂北面东侧大型群雕（新民主主义革命）"
+        },
+        {
+          "name": "socket_sq_memorial_group_sw",
+          "world_xyz": [
+            -35.5,
+            2.3,
+            1837.0
+          ],
+          "rot_y_deg": 0.0,
+          "recommended_size_xyz": [
+            12.6,
+            6.8,
+            4.4
+          ],
+          "note": "毛主席纪念堂南面西侧大型群雕（工农兵群众）"
+        },
+        {
+          "name": "socket_sq_memorial_group_se",
+          "world_xyz": [
+            35.5,
+            2.3,
+            1837.0
+          ],
+          "rot_y_deg": 0.0,
+          "recommended_size_xyz": [
+            12.6,
+            6.8,
+            4.4
+          ],
+          "note": "毛主席纪念堂南面东侧大型群雕（各族人民迈向未来）"
+        }
+      ]
+    },
+    "sq_great_hall": {
+      "stem": "sq_great_hall",
+      "triangles": 314966,
+      "raw_kb": 27415.8,
+      "opt_kb": 3618.4,
+      "sockets": [
+        {
+          "name": "socket_sq_emblem_greathall",
+          "world_xyz": [
+            -267.15,
+            33.15,
+            1402.0
+          ],
+          "rot_y_deg": 90.0,
+          "recommended_size_xyz": [
+            5.5,
+            5.5,
+            0.5
+          ],
+          "note": "人民大会堂东正门立体国徽挂点（已内置GB标准高精度浮雕面）"
+        }
+      ]
+    },
+    "sq_national_museum": {
+      "stem": "sq_national_museum",
+      "triangles": 121396,
+      "raw_kb": 11004.9,
+      "opt_kb": 1330.1,
+      "sockets": [
+        {
+          "name": "socket_sq_museum_crest",
+          "world_xyz": [
+            268.15,
+            35.9,
+            1402.0
+          ],
+          "rot_y_deg": -90.0,
+          "recommended_size_xyz": [
+            36.0,
+            6.5,
+            1.5
+          ],
+          "note": "中国国家博物馆西正门顶红旗五星立体饰（独立子物体，可供Astra进一步精雕替换）"
+        }
+      ]
+    }
+  },
+  "sockets": [
+    {
+      "name": "socket_sq_main_flag",
+      "world_xyz": [
+        0.0,
+        29.58,
+        1213.0
+      ],
+      "rot_y_deg": 0.0,
+      "recommended_size_xyz": [
+        5.0,
+        3.3,
+        0.2
+      ],
+      "note": "Main 5.0m x 3.3m Five-Star Red Flag attachment on 30m flagpole",
+      "module": "sq_plaza_monument"
+    },
+    {
+      "name": "socket_sq_monument_relief_n1_left",
+      "world_xyz": [
+        -5.5,
+        6.3,
+        1498.94
+      ],
+      "rot_y_deg": 180.0,
+      "recommended_size_xyz": [
+        3.4,
+        1.92,
+        0.22
+      ],
+      "note": "Monument Hanbaiyu bas-relief panel n1_left (3.4m x 1.92m)",
+      "module": "sq_plaza_monument"
+    },
+    {
+      "name": "socket_sq_monument_relief_n2_center",
+      "world_xyz": [
+        0.0,
+        6.3,
+        1498.94
+      ],
+      "rot_y_deg": 180.0,
+      "recommended_size_xyz": [
+        6.4,
+        1.92,
+        0.22
+      ],
+      "note": "Monument Hanbaiyu bas-relief panel n2_center (6.4m x 1.92m)",
+      "module": "sq_plaza_monument"
+    },
+    {
+      "name": "socket_sq_monument_relief_n3_right",
+      "world_xyz": [
+        5.5,
+        6.3,
+        1498.94
+      ],
+      "rot_y_deg": 180.0,
+      "recommended_size_xyz": [
+        3.4,
+        1.92,
+        0.22
+      ],
+      "note": "Monument Hanbaiyu bas-relief panel n3_right (3.4m x 1.92m)",
+      "module": "sq_plaza_monument"
+    },
+    {
+      "name": "socket_sq_monument_relief_s1_left",
+      "world_xyz": [
+        5.5,
+        6.3,
+        1513.06
+      ],
+      "rot_y_deg": 0.0,
+      "recommended_size_xyz": [
+        3.4,
+        1.92,
+        0.22
+      ],
+      "note": "Monument Hanbaiyu bas-relief panel s1_left (3.4m x 1.92m)",
+      "module": "sq_plaza_monument"
+    },
+    {
+      "name": "socket_sq_monument_relief_s2_center",
+      "world_xyz": [
+        0.0,
+        6.3,
+        1513.06
+      ],
+      "rot_y_deg": 0.0,
+      "recommended_size_xyz": [
+        6.4,
+        1.92,
+        0.22
+      ],
+      "note": "Monument Hanbaiyu bas-relief panel s2_center (6.4m x 1.92m)",
+      "module": "sq_plaza_monument"
+    },
+    {
+      "name": "socket_sq_monument_relief_s3_right",
+      "world_xyz": [
+        -5.5,
+        6.3,
+        1513.06
+      ],
+      "rot_y_deg": 0.0,
+      "recommended_size_xyz": [
+        3.4,
+        1.92,
+        0.22
+      ],
+      "note": "Monument Hanbaiyu bas-relief panel s3_right (3.4m x 1.92m)",
+      "module": "sq_plaza_monument"
+    },
+    {
+      "name": "socket_sq_monument_relief_e1",
+      "world_xyz": [
+        8.46,
+        6.3,
+        1502.8
+      ],
+      "rot_y_deg": 90.0,
+      "recommended_size_xyz": [
+        5.6,
+        1.92,
+        0.22
+      ],
+      "note": "Monument Hanbaiyu bas-relief panel e1 (5.6m x 1.92m)",
+      "module": "sq_plaza_monument"
+    },
+    {
+      "name": "socket_sq_monument_relief_e2",
+      "world_xyz": [
+        8.46,
+        6.3,
+        1509.2
+      ],
+      "rot_y_deg": 90.0,
+      "recommended_size_xyz": [
+        5.6,
+        1.92,
+        0.22
+      ],
+      "note": "Monument Hanbaiyu bas-relief panel e2 (5.6m x 1.92m)",
+      "module": "sq_plaza_monument"
+    },
+    {
+      "name": "socket_sq_monument_relief_w1",
+      "world_xyz": [
+        -8.46,
+        6.3,
+        1502.8
+      ],
+      "rot_y_deg": -90.0,
+      "recommended_size_xyz": [
+        5.6,
+        1.92,
+        0.22
+      ],
+      "note": "Monument Hanbaiyu bas-relief panel w1 (5.6m x 1.92m)",
+      "module": "sq_plaza_monument"
+    },
+    {
+      "name": "socket_sq_monument_relief_w2",
+      "world_xyz": [
+        -8.46,
+        6.3,
+        1509.2
+      ],
+      "rot_y_deg": -90.0,
+      "recommended_size_xyz": [
+        5.6,
+        1.92,
+        0.22
+      ],
+      "note": "Monument Hanbaiyu bas-relief panel w2 (5.6m x 1.92m)",
+      "module": "sq_plaza_monument"
+    },
+    {
+      "name": "socket_sq_memorial_group_nw",
+      "world_xyz": [
+        -35.5,
+        2.3,
+        1665.0
+      ],
+      "rot_y_deg": 180.0,
+      "recommended_size_xyz": [
+        12.6,
+        6.8,
+        4.4
+      ],
+      "note": "毛主席纪念堂北面西侧大型群雕（社会主义革命和建设）",
+      "module": "sq_memorial_zhengyang"
+    },
+    {
+      "name": "socket_sq_memorial_group_ne",
+      "world_xyz": [
+        35.5,
+        2.3,
+        1665.0
+      ],
+      "rot_y_deg": 180.0,
+      "recommended_size_xyz": [
+        12.6,
+        6.8,
+        4.4
+      ],
+      "note": "毛主席纪念堂北面东侧大型群雕（新民主主义革命）",
+      "module": "sq_memorial_zhengyang"
+    },
+    {
+      "name": "socket_sq_memorial_group_sw",
+      "world_xyz": [
+        -35.5,
+        2.3,
+        1837.0
+      ],
+      "rot_y_deg": 0.0,
+      "recommended_size_xyz": [
+        12.6,
+        6.8,
+        4.4
+      ],
+      "note": "毛主席纪念堂南面西侧大型群雕（工农兵群众）",
+      "module": "sq_memorial_zhengyang"
+    },
+    {
+      "name": "socket_sq_memorial_group_se",
+      "world_xyz": [
+        35.5,
+        2.3,
+        1837.0
+      ],
+      "rot_y_deg": 0.0,
+      "recommended_size_xyz": [
+        12.6,
+        6.8,
+        4.4
+      ],
+      "note": "毛主席纪念堂南面东侧大型群雕（各族人民迈向未来）",
+      "module": "sq_memorial_zhengyang"
+    },
+    {
+      "name": "socket_sq_emblem_greathall",
+      "world_xyz": [
+        -267.15,
+        33.15,
+        1402.0
+      ],
+      "rot_y_deg": 90.0,
+      "recommended_size_xyz": [
+        5.5,
+        5.5,
+        0.5
+      ],
+      "note": "人民大会堂东正门立体国徽挂点（已内置GB标准高精度浮雕面）",
+      "module": "sq_great_hall"
+    },
+    {
+      "name": "socket_sq_museum_crest",
+      "world_xyz": [
+        268.15,
+        35.9,
+        1402.0
+      ],
+      "rot_y_deg": -90.0,
+      "recommended_size_xyz": [
+        36.0,
+        6.5,
+        1.5
+      ],
+      "note": "中国国家博物馆西正门顶红旗五星立体饰（独立子物体，可供Astra进一步精雕替换）",
+      "module": "sq_national_museum"
+    },
+    {
+      "name": "socket_sq_tiananmen_lion_w",
+      "module": "tc_tiananmen (existing)",
+      "world_xyz": [
+        -38.5,
+        0.3,
+        1084.0
+      ],
+      "rot_y_deg": 0.0,
+      "recommended_size_xyz": [
+        2.4,
+        3.6,
+        3.2
+      ],
+      "note": "天安门金水桥西侧汉白玉大石狮挂点（待 fc_08_tiananmen_lion.glb）"
+    },
+    {
+      "name": "socket_sq_tiananmen_lion_e",
+      "module": "tc_tiananmen (existing)",
+      "world_xyz": [
+        38.5,
+        0.3,
+        1084.0
+      ],
+      "rot_y_deg": 0.0,
+      "recommended_size_xyz": [
+        2.4,
+        3.6,
+        3.2
+      ],
+      "note": "天安门金水桥东侧汉白玉大石狮挂点（待 fc_08_tiananmen_lion.glb）"
+    }
+  ]
+}

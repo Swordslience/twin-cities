@@ -1,0 +1,17 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><link rel="stylesheet" href="../shared/reader.css"><title>双城纪 · 课堂图览</title><main class="atlas"><header><a class="brand" href="../index.html"><i>双<br>城</i>双城纪</a><nav><a href="../index.html">章节目录</a><a class="primary" id="scene">进入 3D ↗</a></nav></header>
+<section class="heading"><button id="prev">‹ 上一处</button><select id="views" aria-label="选择实景机位"></select><button id="next">下一处 ›</button></section>
+<img class="photo" id="image" alt="" title="点击放大" tabindex="0"><article class="caption"><p class="kicker" id="pos"></p><h2 id="title"></h2><p id="text"></p></article></main>
+<script src="../shared/chapters.js"></script><script>
+const q=new URLSearchParams(location.search),city=q.get('city')==='rome'?'rome':'beijing',rows=CHAPTERS.filter(s=>s.mode===city),$=id=>document.getElementById(id);
+const v=$('views'),img=$('image');rows.forEach((r,i)=>v.add(new Option((i+1)+'　'+r.label,i)));
+let i=Math.max(0,rows.findIndex(s=>s.id===q.get('shot')));
+function change(d){i=(i+d+rows.length)%rows.length;const s=rows[i];v.value=i;img.src='view/'+s.id+'.webp';img.alt=s.label;$('title').textContent=s.title;
+$('text').textContent=s.sub;$('pos').textContent=(city==='rome'?'古罗马分场预览':'北京中轴')+'　 /　场景图览　'+(i+1)+' / '+rows.length+'　·　点击画面放大';
+const target=new URL('../'+city+'/index.html',location.href);target.searchParams.set('shot',s.id);if(['fast','balanced','ultra'].includes(q.get('quality')))target.searchParams.set('quality',q.get('quality'));$('scene').href=target; 
+q.set('shot',s.id);try{history.replaceState(null,'','?'+q)}catch{}
+}
+change(0);v.onchange=()=>change(+v.value-i);$('prev').onclick=()=>change(-1);$('next').onclick=()=>change(1);
+img.onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else if(img.requestFullscreen)img.requestFullscreen().catch(()=>location.assign(img.src));else location.assign(img.src)};
+document.onkeydown=e=>{if(e.target===v)return;if(e.key==='ArrowRight')change(1);if(e.key==='ArrowLeft')change(-1);if(e.key==='Enter'&&e.target===img)img.click()};
+if(q.get('fallback')){$('scene').textContent='图览模式';$('scene').removeAttribute('href');$('scene').title='当前浏览器未能开启 WebGL 2'}
+</script></html>

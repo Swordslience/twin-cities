@@ -1,0 +1,14 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><link rel="stylesheet" href="../shared/reader.css"><title>双城纪 · 双城对读</title><main><header><a class="brand" href="../index.html"><i>双<br>城</i>双城纪</a><nav><a href="../index.html">返回章节目录 ↗</a></nav></header>
+<div class="heading"><div><p class="kicker">双城对读　 /　 课堂观察</p><h1 id="question"></h1></div></div>
+<div class="tabs" id="tabs"></div><section class="pair topics" id="cards"></section><footer class="guide">北京展示现存宫城与当代广场，古罗马展示建筑分场示意。两幅画面的年代与比例尺不同。</footer></main>
+<script>
+const topics=[
+ ['城市布局','沿一条轴线，还是围绕一片广场？',['fc_joint','北京 · 南北中轴','从正阳门向北找出天安门和午门。哪几座建筑控制着视线？哪两座建筑分列广场两侧？'],['rm_panorama','古罗马 · 公共空间','从拱门向四周看，试着辨认长廊和斗兽场。不同方向的道路如何把人引向公共建筑？']],
+ ['公共建筑','人群怎样靠近建筑？',['fc_taihe','太和殿 · 台基与庭院','从台阶底部向上看，层层升高的台基如何突出正殿？想象站在庭院中的人能看到什么。'],['rm_colosseum','斗兽场 · 拱券与看台','数一数外墙上重复出现的拱洞。设想观众要进入不同高度的看台，他们会如何分流？']],
+ ['工程结构','柱列和拱券怎样传递重量？',['fc_taihemen','太和门 · 柱网','找到屋顶下的柱子，沿柱列向两边看。柱间的开口如何安排通行？'],['rm_pantheon_aqueduct','引水渠 · 连续拱券','顺着高架水道寻找下方的拱。哪些部分承重，哪些部分留下了可以穿行的空间？']],
+ ['院落生活','围合的空间怎样引入光线？',['fc_courtyard','宫城 · 院落','观察围墙、屋檐和庭院的关系，想一想人在院内走动时视线如何变化。'],['rm_domus','罗马住宅 · 列柱中庭','看看天井和四面廊柱，室内和室外在哪里交接？']]];
+const tabs=document.getElementById('tabs'),cards=document.getElementById('cards');
+function show(i){[...tabs.children].forEach((el,j)=>el.setAttribute('aria-pressed',j===i));document.getElementById('question').textContent=topics[i][1];
+cards.replaceChildren();topics[i].slice(2).forEach(([id,name,desc],j)=>{let a=document.createElement('article');a.innerHTML='<img class="photo" src="../atlas/view/'+id+'.webp" alt="'+name+'"><h2>'+name+'</h2><p>'+desc+'</p><a href="../atlas/index.html?city='+(j?'rome':'beijing')+'&shot='+id+'">打开图览 →</a>';cards.append(a)})}
+topics.forEach((row,i)=>{let b=document.createElement('button');b.textContent=row[0];b.onclick=()=>show(i);tabs.append(b)});show(0)
+</script></html>

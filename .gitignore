@@ -1,0 +1,21 @@
+# 原始母模与体积较大的二进制素材，按 README 用 scripts / 离线包获取
+/assets/models/
+/assets/models_opt/
+/assets/fine/
+/assets/textures/
+/release/baked/
+/release/bj/
+/data/r16e/
+/data/r16f/
+/scripts/r16d_assets/
+
+# 本地构建与依赖
+node_modules/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+
+# 本地临时输出
+dist/
+dist21/
