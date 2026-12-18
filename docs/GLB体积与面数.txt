@@ -1,0 +1,35 @@
+双城纪 R20　走兽与模型体积 / 面数清单（字节 / 三角面）
+============================================================
+
+一、新增走兽细看件（assets/fine，源 → 均衡预烘焙）
+xianren-close.glb      源 958,024 B / 63,998 tris；均衡烘焙 786,192 B / 41,998 tris
+xianren-medium.glb     源 181,084 B / 8,998 tris
+xianren-far.glb        源   6,376 B /   900 tris
+beastdragon-close.glb  源 1,111,024 B / 64,000 tris；均衡烘焙 886,392 B / 41,998 tris
+beastdragon-medium.glb 源   216,724 B / 9,000 tris
+beastdragon-far.glb    源     6,812 B /   900 tris
+beastlion-close.glb    源 1,000,296 B / 63,974 tris；均衡烘焙 823,248 B / 41,988 tris
+beastlion-medium.glb   源   175,524 B / 8,994 tris
+beastlion-far.glb      源     6,500 B /   900 tris
+（轻量档只打包 far；均衡档打包 far + 均衡烘焙 close；高清档打包源文件）
+
+二、重建的城体母模与优化件
+fc_outer_court.glb     models   139,991,296 B（母模，不随正式包）
+                       models_opt 20,773,360 B（R19 为 20,806,124 B，-32,764 B）
+                       baked fast     1,664,144 B / 181,832 tris
+                       baked balanced 3,323,588 B / 293,763 tris
+fc_inner_jingshan.glb  models   142,062,312 B（母模）
+                       models_opt 22,577,240 B（R19 为 22,605,284 B，-28,044 B）
+                       baked fast     2,226,304 B / 214,949 tris
+                       baked balanced 4,965,348 B / 531,086 tris
+
+三、母模来源（封箱，不进入正式包）
+fc_05_xianren.glb        152,232,220 B / 4,999,738 tris
+fc_06_beast_dragon.glb   152,454,492 B / 4,953,380 tris
+fc_07_beast_lion.glb     152,887,084 B / 4,998,716 tris
+优化流程：meshoptimizer simplifyWithAttributes 减面 → 绕 Y 转正（正面 +Z）→ 高度归一 1.0、底面 y=0、xz 居中
+→ Draco EDGEBREAKER + EXT_texture_webp 打包；close 贴图 2048/1536/1024 q90/86/80，medium 1024 q82，far 512 顶点色。
+
+四、正吻挂点
+R19：("chiwen", ±14.4949, 34.75, 92, 3.4, 0, mirror)　卷尾顶 38.15 m
+R20：("chiwen", ±14.4949, 34.36, 92, 3.4, 0, mirror)　卷尾顶 37.76 m（下调 0.39 m，对齐独立复核建议 37.44–37.76 m 上沿）
