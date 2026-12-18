@@ -1147,6 +1147,7 @@ const groups=BJ?[
  ['广场与城门',s=>s.modern||s.id.startsWith('sq_')],
  ['中轴与宫殿',s=>!s.modern&&!s.id.startsWith('sq_')&&!/garden|craft|lion|crane|urn|incense|willow|column|rockery|qinan|corner|bridge|zuzhe|shejitan|taimiao|kaogongji|beast|xianren/.test(s.id)],
  ['礼制与坛庙',s=>!s.modern&&/zuzhe|taimiao|shejitan|kaogongji/.test(s.id)],
+ ['太和殿细部',s=>/^fc_(beasts|xianren|beastdragon|beastlion)$/.test(s.id)],
  ['园林与陈设',s=>true]
 ]:[['古罗马总览',s=>s.id==='rm_panorama'],['公共建筑',s=>/colosseum|pantheon/.test(s.id)],['住宅与市政',s=>true]];
 const all=stage.list,entries=groups.map(()=>[]);
