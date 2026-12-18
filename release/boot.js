@@ -40,6 +40,8 @@ try{
   can=true;
   const info=gl.getExtension('WEBGL_debug_renderer_info'),gpu=info&&gl.getParameter(info.UNMASKED_RENDERER_WEBGL)||'';
   weak=mobile||/SwiftShader|Basic Render|Intel.*HD Graphics|llvmpipe|Adreno|Mali/i.test(gpu)||navigator.hardwareConcurrency<=4||!gl.getExtension('EXT_color_buffer_float');
+  // 桌面均衡档按标准预算运行，不再吃弱设备降分辨率/关阴影；弱设备判断仅留给轻量模式兜底。
+  if(quality==='balanced'&&!mobile)weak=false;
   gl.getExtension('WEBGL_lose_context')?.loseContext()
  }
 }catch{}
