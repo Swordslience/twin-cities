@@ -8,7 +8,7 @@ export class TwinCitiesMaterialBank {
     this.loader = new THREE.ImageLoader();
     this.images = new Map();
     this.tileRows = [];
-    this.maxAniso = TC.mobile ? (tier==='fast'?1:2) : tier === 'fast' ? 2 : Math.min(tier==='ultra'?8:4, renderer.capabilities.getMaxAnisotropy());
+    this.maxAniso = TC.mobile ? (tier==='fast'?1:2) : tier === 'fast' ? 2 : Math.min(16, renderer.capabilities.getMaxAnisotropy());
     this.texDir = tier === 'fast' ? 'assets/textures/pbr_fast' : 'assets/textures/pbr';
     this.cache = new Map();
     this.emissiveMats = [];

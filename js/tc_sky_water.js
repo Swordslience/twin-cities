@@ -146,7 +146,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
   envGroup.add(dome);
 
   // Real HDR Sky PMREM Environment Map (Bronze, gilded copper vats, gold finials, brass door studs all gleam!)
-  const pmrem = tier==='ultra'?new THREE.PMREMGenerator(renderer):null;
+  const pmrem = tier==='fast'?null:new THREE.PMREMGenerator(renderer);
   pmrem?.compileEquirectangularShader();
   const pmremScene = new THREE.Scene();
   pmremScene.add(new THREE.Mesh(new THREE.SphereGeometry(40, 20, 14), skyMat));
@@ -334,7 +334,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
   // A single horizontal surface spans the moat and both rivers under the cut-out ground.
   const normals = new THREE.TextureLoader().load('assets/textures/waternormals.jpg');
   normals.wrapS = normals.wrapT = THREE.RepeatWrapping;
-  const size = tier === 'ultra' ? 512 : 64;
+  const size = tier === 'ultra' ? 1024 : (tier === 'fast' ? 320 : 512);
   const waterGeometry = new THREE.PlaneGeometry(900, 1680);
   const canal = new Water(waterGeometry, {
     textureWidth: size, textureHeight: size, waterNormals: normals,
@@ -349,7 +349,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
   // The planar capture contains the dark undersides of all five bridges.
   // Keep their reflection but add shallow-water scatter and break up its
   // hard edges with a second, slower ripple field locked to world space.
-  if (tier === 'ultra') {
+  if (tier !== 'fast') {
     canal.material.uniforms.palaceWater = {value:0};
     canal.material.fragmentShader = 'uniform float palaceWater;\n' + canal.material.fragmentShader
       .replace('vec3 outgoingLight = albedo;', `
@@ -410,7 +410,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
   sunLight.position.set(...MOODS.sunset.sunPos);
   sunLight.castShadow = renderer.shadowMap.enabled;
   if (sunLight.castShadow) {
-    const sSize = tier === 'ultra' ? 2048 : 1024;
+    const sSize = tier === 'ultra' ? 4096 : (tier === 'fast' ? 1024 : 2048);
     sunLight.shadow.mapSize.set(sSize, sSize);
     sunLight.shadow.camera.near = 1;
     sunLight.shadow.camera.far = 5700;
@@ -538,7 +538,9 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
       if (clear) lightDirection.set(91,148,114).normalize();
       else lightDirection.set(...current.sunPos).normalize();
       const needPhoto = clear && photoSky ? 1 : 0;
-      if (palaceDetail && day) {
+      // Both desktop tiers now run the post chain, so both need the graded daylight rig.
+      // Geometry/material detail still follows palaceDetail; exposure and sun do not.
+      if (day && tier !== 'fast') {
         // Leave the named times of day intact. Direct sun shapes the facade,
         // indirect daylight still reads on the shaded side of red columns.
         renderer.toneMappingExposure = clear ? 1.00 : (dusk ? 1.035 : 1.025);
@@ -553,7 +555,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
           hemiLight.groundColor.setHex(0xb48456);
           fillLight.color.setHex(0xb49c88);
         }
-      } else if (palaceDetail && night) {
+      } else if (night && tier !== 'fast') {
         renderer.toneMappingExposure = 1.06;
         scene.environmentIntensity = .52;
         sunLight.color.setHex(0x9cbef5);
@@ -564,13 +566,13 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
         fillLight.color.setHex(0xffa450);
         fillLight.intensity = .16;
       }
-      if (tier === 'ultra') {
-        canal.material.uniforms.palaceWater.value = palaceDetail ? 1 : 0;
-        canal.material.uniforms.distortionScale.value = palaceDetail ? .39 : .19;
+      if (tier !== 'fast') {
+        canal.material.uniforms.palaceWater.value = 1;
+        canal.material.uniforms.distortionScale.value = .39;
       }
       skyUniforms.uDaylight.value=needPhoto;
       skyUniforms.uSunDir.value.copy(lightDirection);
-      rebuildEnvMap(palaceDetail && day);
+      rebuildEnvMap(day);
       canal.material.uniforms.sunDirection.value.copy(lightDirection);
     }
     const distance = camera.position.distanceTo(target);
@@ -581,7 +583,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
       : (palace ? Math.min(.64, 208 / Math.max(1, distance)) : 1);
     scene.fog.density = current.fogDensity * haze;
     const nearCanal = Math.abs(target.x) > 300 || Math.abs(target.z) > 365;
-    const close = palace && tier==='ultra' && !TC.motion && distance<480 && Math.abs(target.z)<650 && nearCanal;
+    const close = palace && (tier === 'fast' ? (distance < 205 && nearCanal) : distance < 2850);
     canal.visible = close;
     stillWater.visible = !close;
     canal.material.uniforms.time.value = elapsed * .28;

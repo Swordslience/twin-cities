@@ -45,7 +45,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
 renderer.shadowMap.enabled = !TC.mobile&&(HIGH || (!IS_FAST&&!TC.weak));
-renderer.shadowMap.type = THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.32, 10500);
@@ -57,11 +57,13 @@ controls.minDistance = 1.6;
 controls.maxDistance = 3250;
 
 let composer, occlusion;
-if (false && renderer.extensions.has("EXT_color_buffer_float")) {
+// 桌面端（含均衡档）保留完整后处理链；手机端不走离屏浮点多重采样 + Bloom，
+// 这也是 R21 手机端的渲染路径，可避免 iOS Safari 因显存/离屏渲染崩溃重载。
+if (!TC.mobile && renderer.extensions.has("EXT_color_buffer_float")) {
   const high = QUALITY_TIER === 'ultra';
   const target = new THREE.WebGLRenderTarget(1, 1, {
     type: renderer.extensions.has('EXT_color_buffer_float') ? THREE.HalfFloatType : THREE.UnsignedByteType,
-    samples: Math.min(renderer.capabilities.maxSamples, high ? 2 : 0),
+    samples: Math.min(renderer.capabilities.maxSamples, high ? 4 : 2),
   });
   composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
@@ -85,8 +87,16 @@ if (false && renderer.extensions.has("EXT_color_buffer_float")) {
 let mobileMotion=false;
 function applyViewportScale() {
   const w = window.innerWidth, h = window.innerHeight;
-  const cap=TC.mobile?(IS_FAST?(mobileMotion?260000:365000):HIGH?640000:393000):HIGH?2260000:IS_FAST?(TC.weak?392000:640000):(TC.weak?680000:1160000);
-  const dpr=HIGH?Math.max(1,window.devicePixelRatio||1):Math.min(window.devicePixelRatio||1,TC.mobile?(IS_FAST?(mobileMotion?.85:1):HIGH?1.1:1):HIGH?1.35:1,Math.sqrt(cap/(w*h)))*scale;wake();
+  const dev = window.devicePixelRatio || 1;
+  // Desktop balanced/ultra render at native resolution: no pixel-budget downscale.
+  // Only the light tier and phones still get a bounded cap so weak hardware survives.
+  const cap = TC.mobile ? (IS_FAST ? (mobileMotion ? 260000 : 365000) : HIGH ? 640000 : 393000) : 0;
+  let dpr;
+  if (TC.mobile) dpr = Math.min(dev, IS_FAST ? (mobileMotion ? .85 : 1) : HIGH ? 1.1 : 1, Math.sqrt(cap / (w * h))) * scale;
+  else if (HIGH) dpr = Math.max(1, dev) * scale;
+  else if (IS_FAST) dpr = Math.min(dev, Math.sqrt((TC.weak ? 392000 : 640000) / (w * h))) * scale;
+  else dpr = Math.min(dev, 1.35) * scale;
+  wake();
   if(TC.mobile)renderer.setDrawingBufferSize(w,h,dpr);
   else{renderer.setPixelRatio(dpr);renderer.setSize(w,h,false)}
   camera.aspect = w / h;
@@ -433,7 +443,7 @@ MODEL_SPECS.forEach((spec) => {
       if (loadStatusEl) loadStatusEl.textContent = `已读取本章建筑  ${loadedCount}/${MODEL_SPECS.length} (${pct}%)`;
       if (loadedCount === MODEL_SPECS.length) {
         Promise.all([texturesReady, fineAssets.start(),skyEnv.daylightReady]).then(async ([ok]) => {
-          if(ok){if(BJ)await squareContext.userData.ready;await TC.complete();
+          if(ok){if(BJ)await squareContext.userData.ready;
           // Avoid retaining decoder scratch heaps during shader compilation and texture upload.
           // The parsed models, original texture dimensions and all cache entries stay intact.
           if(BJ&&!IS_FAST){
@@ -441,7 +451,10 @@ MODEL_SPECS.forEach((spec) => {
             await new Promise(done=>setTimeout(done,0));
           }
           if(loadStatusEl)loadStatusEl.textContent='模型已就绪，正在绘制首帧…';if(loadBarEl)loadBarEl.style.width='100%';
-          ready=true;wake(900)}
+          ready=true;wake(900);
+          // Reserve the not-yet-opened study objects only AFTER the first frame is on screen,
+          // so the first screen never waits for the rest of the edition (phones skip it in boot.js).
+          if(!TC.mobile)setTimeout(()=>{if(!TC.closing)Promise.resolve(TC.complete?.()).catch(()=>{})},0)}
         }).catch(err => {
           console.error('陈设模型加载失败', err);
           TC.fail(err);

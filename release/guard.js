@@ -14,9 +14,11 @@
  const link=document.createElement('a');
  link.className='reading';link.textContent='先看图览　↗';link.href=atlas;overlay.append(link);
  let timer,failed=false,ready=false;
+ const liveAbort=new Set();
+ function abortLive(){for(const c of liveAbort)try{c.abort()}catch{}liveAbort.clear()}
  function pulse(){
    clearTimeout(timer);
-   if(!failed&&!ready)timer=setTimeout(()=>fail(Error('载入长时间无响应，请检查网络或离线包是否完整')),90000);
+   if(!failed&&!ready)timer=setTimeout(()=>fail(Error('载入长时间无响应，请检查网络或离线包是否完整')),180000);
  }
  const observer=new MutationObserver(pulse);
  observer.observe($('loading-status'),{subtree:true,childList:true,characterData:true});
@@ -24,7 +26,7 @@
  function hold(){clearTimeout(timer);observer.disconnect()}
  function fail(reason){
    if(failed||window.TC?.closing||window.__TC_CHOOSE__)return;
-   failed=true;finish();console.error(reason);
+   failed=true;finish();abortLive();console.error(reason);
    const box=document.createElement('section');box.id='startup-error';box.setAttribute('role','alert');
    box.style.cssText='position:fixed;inset:0;z-index:2147483647;display:grid;place-content:center;justify-items:center;text-align:center;background:#102c29f5;color:#fff;padding:20px;line-height:1.7;font:16px/1.7 system-ui;overflow-wrap:anywhere';
    const h=document.createElement('h2');h.textContent=ready?'三维画面已中断':'本章未能载入';
@@ -44,7 +46,7 @@
  addEventListener('unhandledrejection',e=>{if(!ready)fail(e.reason||Error('启动任务中断'))});
  addEventListener('pagehide',finish,{once:true});
  const hashes=__SCRIPT_HASHES__;
- function load(path,deadline=45000){
+ function load(path,deadline=120000){
   return new Promise((ok,no)=>{
    const t=document.createElement('script'),hash=hashes[path];
    const finish=bad=>{clearTimeout(timeout);t.onload=t.onerror=null;t.remove();
@@ -59,12 +61,56 @@
    document.head.appendChild(t)
   })
  }
- window.TCGuard={load,fail,firstFrame,link,hashes,hold};
+ // 分包流式读取：只要还在持续收到字节就不超时；只有连续 18 秒没有新数据才中断并重试。
+ // 每次尝试都从 0 字节重下（Cloudflare Pages 不支持断点续传），进度会回到该分包的起点。
+ function fetchPart(path,onBytes,stall=18000){
+  return (async()=>{
+   for(let n=0;;n++){
+    if(failed)throw Error('已停止');
+    const ctrl=new AbortController();liveAbort.add(ctrl);
+    let stallTimer,got=0;const bufs=[];
+    const arm=()=>{clearTimeout(stallTimer);stallTimer=setTimeout(()=>{try{ctrl.abort()}catch{}},stall)};
+    try{
+     arm();
+     const resp=await fetch('../'+path,{signal:ctrl.signal});
+     if(!resp.ok)throw Error('HTTP '+resp.status+' · '+path);
+     const reader=resp.body&&resp.body.getReader?resp.body.getReader():null;
+     if(reader){
+      for(;;){const {done,value}=await reader.read();if(done)break;arm();bufs.push(value);got+=value.length;onBytes&&onBytes(got)}
+     }else{
+      const b=new Uint8Array(await resp.arrayBuffer());bufs.push(b);got=b.length;onBytes&&onBytes(got)
+     }
+     clearTimeout(stallTimer);liveAbort.delete(ctrl);
+     const out=new Uint8Array(got);let off=0;for(const b of bufs)out.set(b,off),off+=b.length;
+     return out
+    }catch(e){
+     clearTimeout(stallTimer);liveAbort.delete(ctrl);
+     if(failed)throw Error('已停止');
+     if(n>=2)throw Error('网络中断或超时 · '+path);
+     onBytes&&onBytes(0);
+     await new Promise(r=>setTimeout(r,700*(n+1)))
+    }
+   }
+  })()
+ }
+ function execText(text){
+  return new Promise((ok,no)=>{
+   const url=URL.createObjectURL(new Blob([text],{type:'text/javascript'})),t=document.createElement('script');
+   const done=bad=>{clearTimeout(timeout);t.onload=t.onerror=null;t.remove();URL.revokeObjectURL(url);bad?no(Error('资源执行失败')):ok()};
+   const timeout=setTimeout(()=>done(true),20000);
+   t.onload=()=>done(false);t.onerror=()=>done(true);t.src=url;document.head.appendChild(t)
+  })
+ }
+ async function fetchCode(path,onBytes){
+  const bytes=await fetchPart(path,onBytes);
+  await execText(new TextDecoder().decode(bytes))
+ }
+ window.TCGuard={load,fail,firstFrame,link,hashes,hold,fetchPart,execText,fetchCode,get failed(){return failed}};
  pulse();
  (async()=>{
-   await load('shared/index.js',15000);
+   await load('shared/index.js',40000);
    if(!window.TC_INDEX?.uploads)throw Error('章节清单损坏');
-   await load('shared/boot.js',15000);
+   await load('shared/boot.js',40000);
    if(!window.TC&&!TCGuard.booting&&!TCGuard.redirecting)throw Error('启动脚本未执行');
  })().catch(fail)
 })();

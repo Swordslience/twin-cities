@@ -246,7 +246,7 @@ export function createFineAssets(group, loader, quality) {
       if (id === 'tree') arr.sort((a,b) => a.distance - b.distance);
       for (const p of arr) {
         const px = screen * p.extent / Math.max(.1,p.distance);
-        if(!p.onScreen || (px<(fast?6:quality==='balanced'?4:2.3)&&p.distance>160))continue;
+        if(!p.onScreen || (px<(fast?4:1.8)&&p.distance>520))continue;
         let level = 0;
         if (p.onScreen && mode === 'beijing') {
           if (id === 'tree') {

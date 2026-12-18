@@ -116,21 +116,35 @@ const init=q.get('shot');
 $('loading-overlay').style.backgroundImage="linear-gradient(#07191895,#061915cc),url('../atlas/view/"+poster+".webp')";
 const readLink=TCGuard.link;readLink.href='../atlas/index.html?city='+city+'&shot='+poster+'&quality='+quality;
 const parts=new Map(),blobs=new Map(),pending=new Map(),limit=4;
-let jobs=0,received=0;const queue=[];
-function pump(){while(jobs<limit&&queue.length){jobs++;const task=queue.shift();task().finally(()=>{jobs--;pump()})}}
-function enqueue(work){return new Promise((ok,no)=>{queue.push(()=>work().then(ok,no));pump()})}
+let jobs=0,received=0,dead=false,paintTimer=0;const queue=[],live=new Map(),isFile=location.protocol==='file:';
+const stopped=()=>dead||TCGuard.failed;
+function enqueue(work){return new Promise((ok,no)=>{if(stopped()){no(Error('已停止'));return}queue.push({work,ok,no});pump()})}
+function pump(){while(jobs<limit&&queue.length){const job=queue.shift();if(stopped()){job.no(Error('已停止'));continue}jobs++;Promise.resolve().then(job.work).then(job.ok,job.no).finally(()=>{jobs--;pump()})}}
+function paintStatus(){
+ if($('loading-overlay').classList.contains('hidden'))return;
+ let extra=0;for(const v of live.values())extra+=v;
+ $('loading-status').textContent=(bj?'北京中轴':'古罗马')+' · 已读取 '+((received+extra)/1e6).toFixed(1)+' MB'
+}
+function queuePaint(){if(paintTimer)return;paintTimer=setTimeout(()=>{paintTimer=0;paintStatus()},120)}
 const delay=ms=>new Promise(done=>setTimeout(done,ms));
 const script=TCGuard.load;
+// Online packs are streamed with byte feedback and a stall watchdog (guard.fetchPart);
+// file:// offline packages keep using plain script tags, which work without fetch().
+async function chunkPart(path,size,lk){
+ if(isFile){await script(path);return}
+ await TCGuard.fetchCode(path,got=>{live.set(lk,Math.min(got,size));queuePaint()})
+}
 async function chunks(id){
  const {parts:spec,gzip,bytes}=TC_INDEX.map[id];
  const pieces=[];parts.set(id,pieces);
  try{
   for(let i=0;i<spec.length;i++){
+   const path=spec[i][0],size=spec[i][1],lk=id+'|'+i;
    for(let retry=0;;retry++){
-    try{await enqueue(()=>script(spec[i][0]));if(!pieces[i])throw Error('空资源');break}
-    catch(err){if(retry>=2)throw err;await delay([500,1600][retry])}
+    try{await enqueue(()=>chunkPart(path,size,lk));live.delete(lk);if(!pieces[i])throw Error('空资源 '+path);break}
+    catch(err){live.delete(lk);if(stopped())throw Error('已停止');if(retry>=1)throw err;queuePaint();await delay(900)}
    }
-   received+=spec[i][1];if(!$('loading-overlay').classList.contains('hidden'))$('loading-status').textContent=(bj?'北京中轴':'古罗马')+' · 已读取 '+(received/1e6).toFixed(1)+' MB';
+   received+=size;paintStatus();
   }
   let blob=new Blob(pieces);pieces.length=0;
   const data=gzip?await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer():await blob.arrayBuffer();
@@ -150,7 +164,7 @@ function receive(id,i,b64){const dest=parts.get(id);if(!dest)return;
  if(Uint8Array.fromBase64)dest[i]=Uint8Array.fromBase64(b64);
  else{const s=atob(b64),b=new Uint8Array(s.length);for(let j=0;j<s.length;j++)b[j]=s.charCodeAt(j);dest[i]=b}
 }
-const {fail,firstFrame}=TCGuard;
+const firstFrame=TCGuard.firstFrame,fail=e=>{dead=true;TCGuard.fail(e)};
 const audioPack=mobile&&quality!=='ultra'&&files.start.find(g=>g.items[0]?.[0].startsWith('assets/audio/'));
 let voice;
 function enableAudio(){
@@ -158,10 +172,11 @@ function enableAudio(){
  return voice??=register(audioPack).catch(e=>{voice=null;throw e})
 }
 // Retain the not-yet-opened study objects as original bytes; parsed city models already live in the scene.
+// Phones skip the reserve: it would hold ~100 MB of extra buffers in memory and load everything on cellular.
 const used=new Set(),reserve=new Map();
 async function complete(){
- if(!bj||quality==='fast')return;
- const todo=[...new Set(Object.values(files.base))].filter(id=>!used.has(id));
+ if(!bj||quality==='fast'||mobile)return;
+ const todo=[...new Set(Object.values(files.base))].filter(id=>!used.has(id)&&!pending.has(id));
  const worker=async()=>{while(todo.length){const id=todo.shift();if(!reserve.has(id))reserve.set(id,await get(id))}};
  await Promise.allSettled([worker(),worker(),worker()])
 }

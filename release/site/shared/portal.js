@@ -2,7 +2,7 @@
 'use strict';
 const $=i=>document.getElementById(i),param=new URLSearchParams(location.search),file=location.protocol==='file:',root=new URL('./',location.href).href;
 const scope='twin17@'+root,local=scope+'|objects',ledger=scope+'|sets',dial=$('storage'),tiers=['fast','balanced','ultra'],labels={fast:'轻量模式',balanced:'均衡画质',ultra:'最高画质'};
-let readySet=new Set(),running=false,generation=0,controller;
+let readySet=new Set(),running=false,generation=0,controller,stopRequested=false,paintTimer=0;const partial=new Map();
 const hash=p=>p==='book.js'?BOOK.id:BOOK.files[p][1],size=p=>p==='book.js'?0:BOOK.files[p][0],key=p=>root+'.cached/'+hash(p),idx=k=>root+'.sets/'+k;
 const edition=()=>$('city').value+'-'+$('tier').value,mb=n=>(n/1e6).toFixed(1)+' MB';
 $('city').value=param.get('city')==='rome'?'rome':'beijing';$('tier').value='ultra';
@@ -67,10 +67,15 @@ function busy(b){running=b;for(const id of ['city','tier','clear','close'])$(id)
 function paint(groups,hits){
  let total=0,loaded=0;$('packages').replaceChildren();
  for(const [label,paths] of Object.entries(groups)){
- const bytes=paths.reduce((n,p)=>n+size(p),0),done=paths.reduce((n,p)=>n+(hits.has(key(p))?size(p):0),0);
- total+=bytes;loaded+=done;const row=document.createElement('div');row.innerHTML='<span>'+label+'</span><small>'+(file?'本机':done===bytes?'已齐备':done>0?mb(done):'待缓存')+'　/　'+mb(bytes)+'</small>';$('packages').append(row)
+ const bytes=paths.reduce((n,p)=>n+size(p),0);
+ let done=0;for(const p of paths)done+=hits.has(key(p))?size(p):Math.min(partial.get(p)||0,size(p));
+ total+=bytes;loaded+=done;const row=document.createElement('div');row.innerHTML='<span>'+label+'</span><small>'+(file?'本机':done>=bytes?'已齐备':done>0?mb(done):'待缓存')+'　/　'+mb(bytes)+'</small>';$('packages').append(row)
  }
  $('status').textContent=file?'本机资源合计 '+mb(total):mb(loaded)+' / '+mb(total)+'　'+Math.round(100*loaded/total)+'%';$('storage').querySelector('progress').value=file?1:loaded/total
+}
+function schedulePaint(groups,hits){
+ if(paintTimer)return;
+ paintTimer=setTimeout(()=>{paintTimer=0;paint(groups,hits)},120)
 }
 async function menu(){
  const seq=++generation,id=edition(),groups=BOOK.editions[id];
@@ -100,39 +105,68 @@ async function remove(){
  }catch(e){$('status').textContent=e.message}finally{busy(false);$('save').disabled=false}
 }
 $('clear').onclick=remove;
-async function download(p,c,signal){
+async function download(p,c,signal,onBytes){
  for(let n=0;;n++){
  if(signal.aborted)throw Error('已停止');
- const ctrl=new AbortController(),abort=()=>ctrl.abort(),timer=setTimeout(abort,70000);signal.addEventListener('abort',abort,{once:true});
+ const ctrl=new AbortController(),abort=()=>ctrl.abort();signal.addEventListener('abort',abort,{once:true});
+ // 18 秒收不到任何字节才算卡住：中断重试；只要字节在流动就不会被总时长掐断。
+ let stall=0;const arm=()=>{clearTimeout(stall);stall=setTimeout(abort,18000)};
  try{
-  let resp=await fetch(root+p,{cache:'reload',signal:ctrl.signal});
+  arm();
+  const resp=await fetch(root+p,{cache:'reload',signal:ctrl.signal});
   if(!resp.ok)throw Error('下载失败 '+p);
-  let buf=await resp.arrayBuffer();
+  let buf;
+  if(resp.body&&resp.body.getReader){
+   const reader=resp.body.getReader(),pieces=[];let got=0;
+   for(;;){const {done,value}=await reader.read();if(done)break;arm();pieces.push(value);got+=value.length;onBytes&&onBytes(got)}
+   buf=new Uint8Array(got);let off=0;for(const b of pieces){buf.set(b,off);off+=b.length}
+  }else{
+   const ab=await resp.arrayBuffer();buf=ab;onBytes&&onBytes(ab.byteLength)
+  }
   const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buf)),b=>b.toString(16).padStart(2,'0')).join('');
   if(p==='book.js'?new TextDecoder().decode(buf)!=='self.BOOK='+JSON.stringify(BOOK)+';':digest!==hash(p))throw Error('文件校验失败 '+p);
   const type=p.endsWith('.js')?'text/javascript':p.endsWith('.css')?'text/css':p.endsWith('.webp')?'image/webp':'text/html';
   await c.put(key(p),new Response(buf,{headers:{'Content-Type':type+'; charset=utf-8'}}));return
- }catch(e){if(signal.aborted||e.name==='QuotaExceededError'||n>=2)throw e;await new Promise(r=>setTimeout(r,450*(n+1)))}
- finally{clearTimeout(timer);signal.removeEventListener('abort',abort)}
+ }catch(e){onBytes&&onBytes(0);if(signal.aborted)throw Error('已停止');if(e.name==='QuotaExceededError'||n>=2)throw Error(e.name==='QuotaExceededError'?e.message:'网络中断或超时 · '+p);await new Promise(r=>setTimeout(r,600*(n+1)))}
+ finally{clearTimeout(stall);signal.removeEventListener('abort',abort)}
  }
 }
 $('save').onclick=async()=>{
- if(running){controller?.abort();return}
- busy(true);controller=new AbortController();const id=edition(),groups=BOOK.editions[id];let warn='';
+ if(running){stopRequested=true;controller?.abort();return}
+ busy(true);stopRequested=false;controller=new AbortController();partial.clear();const id=edition(),groups=BOOK.editions[id];let warn='';
  try{
  ++generation;
  if(foreign)throw Error('本页受其他缓存服务控制，请使用独立路径或离线包。');
  if(!await connected())throw Error('离线服务未就绪，请连接网络并刷新。');
  const hits=await existing(),paths=[...Object.values(groups).flat(),'book.js'],todo=paths.filter(p=>!hits.has(key(p))),cc=await caches.open(local),inc=await caches.open(ledger);
  await inc.put(idx(id),new Response(JSON.stringify(paths.map(key))));
- async function worker(){while(todo.length&&!controller.signal.aborted){const p=todo.shift();await download(p,cc,controller.signal);hits.add(key(p));paint(groups,hits)}}
+ $('notice').textContent='正在缓存所选档位（共 '+mb(paths.reduce((n,p)=>n+size(p),0))+'）。保持本页开启；可随时点「停止缓存」。';
+ let failed=null;
+ async function worker(){
+  while(todo.length&&!controller.signal.aborted&&!failed){
+   const p=todo.shift();
+   try{
+    await download(p,cc,controller.signal,got=>{if(got)partial.set(p,got);else partial.delete(p);schedulePaint(groups,hits)});
+    partial.delete(p);hits.add(key(p));paint(groups,hits)
+   }catch(e){
+    partial.delete(p);
+    if(!controller.signal.aborted&&!failed)failed=e;
+    if(failed){try{controller.abort()}catch{}}else if(!stopRequested){/* 外部中止（服务变更） */}
+    paint(groups,hits);throw e
+   }
+  }
+ }
  const jobs=await Promise.allSettled([worker(),worker(),worker(),worker()]);
+ if(stopRequested)throw Error('已停止');
+ if(failed)throw failed;
  if(controller.signal.aborted)throw Error('已停止');
- const bad=jobs.find(j=>j.status==='rejected');if(bad)throw bad.reason;
  if(!await matches())throw Error('缓存版本变化，请刷新目录。');
  const confirmed=await existing();
  if(!paths.every(p=>confirmed.has(key(p))))throw Error('仍有未完成资源');
- }catch(e){warn=controller.signal.aborted?'已停止，已完成的资源会保留。':e.name==='QuotaExceededError'?'本机空间不足，请清除其他档位或选用轻量。':'缓存未完成，可重试。'+e.message}
+ }catch(e){
+  partial.clear();
+  warn=stopRequested?'已停止，已完成的资源会保留。':e.name==='QuotaExceededError'?'本机空间不足，请清除其他档位或选用轻量。':e.message==='已停止'?'已停止，已完成的资源会保留。':'缓存未完成，可重试。'+e.message
+ }
  finally{
  busy(false);
  try{await update();await menu()}catch{warn='浏览器缓存不可用'}
