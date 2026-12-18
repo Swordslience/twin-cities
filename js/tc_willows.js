@@ -274,7 +274,7 @@ export function createWillows(root,anchors,bank,fast){
     for(const pair of buffers.values())for(const part of pair)part.count=0;
     for(const p of trees){
       const dist=Math.hypot(eye.x-p.x,eye.y-p.y,eye.z-p.z);
-      if(dist>(fast?230:780))continue;const lod=dist<(fast?26:62)?0:dist<(fast?74:148)?1:2;
+      if(dist>(fast?230:TC.mobile?290:780))continue;const lod=dist<(fast?26:62)?0:dist<(fast?74:148)?1:2;
       for(const part of group(p.variant,lod)){
         part.setMatrixAt(part.count,p.matrix);part.setColorAt(part.count++,p.color);
       }

@@ -146,7 +146,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
   envGroup.add(dome);
 
   // Real HDR Sky PMREM Environment Map (Bronze, gilded copper vats, gold finials, brass door studs all gleam!)
-  const pmrem = tier==='fast'?null:new THREE.PMREMGenerator(renderer);
+  const pmrem = (tier==='fast'||TC.mobile)?null:new THREE.PMREMGenerator(renderer);
   pmrem?.compileEquirectangularShader();
   const pmremScene = new THREE.Scene();
   pmremScene.add(new THREE.Mesh(new THREE.SphereGeometry(40, 20, 14), skyMat));
@@ -334,7 +334,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
   // A single horizontal surface spans the moat and both rivers under the cut-out ground.
   const normals = new THREE.TextureLoader().load('assets/textures/waternormals.jpg');
   normals.wrapS = normals.wrapT = THREE.RepeatWrapping;
-  const size = tier === 'ultra' ? 1024 : (tier === 'fast' ? 320 : 512);
+  const size = tier === 'ultra' ? 1024 : (tier === 'fast' || TC.mobile ? 320 : 512);
   const waterGeometry = new THREE.PlaneGeometry(900, 1680);
   const canal = new Water(waterGeometry, {
     textureWidth: size, textureHeight: size, waterNormals: normals,
@@ -349,7 +349,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
   // The planar capture contains the dark undersides of all five bridges.
   // Keep their reflection but add shallow-water scatter and break up its
   // hard edges with a second, slower ripple field locked to world space.
-  if (tier !== 'fast') {
+  if (tier !== 'fast' && !TC.mobile) {
     canal.material.uniforms.palaceWater = {value:0};
     canal.material.fragmentShader = 'uniform float palaceWater;\n' + canal.material.fragmentShader
       .replace('vec3 outgoingLight = albedo;', `
@@ -566,7 +566,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
         fillLight.color.setHex(0xffa450);
         fillLight.intensity = .16;
       }
-      if (tier !== 'fast') {
+      if (tier !== 'fast' && !TC.mobile) {
         canal.material.uniforms.palaceWater.value = 1;
         canal.material.uniforms.distortionScale.value = .39;
       }
@@ -583,7 +583,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
       : (palace ? Math.min(.64, 208 / Math.max(1, distance)) : 1);
     scene.fog.density = current.fogDensity * haze;
     const nearCanal = Math.abs(target.x) > 300 || Math.abs(target.z) > 365;
-    const close = palace && (tier === 'fast' ? (distance < 205 && nearCanal) : distance < 2850);
+    const close = palace && ((tier === 'fast' || TC.mobile) ? (distance < 205 && nearCanal) : distance < 2850);
     canal.visible = close;
     stillWater.visible = !close;
     canal.material.uniforms.time.value = elapsed * .28;

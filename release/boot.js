@@ -108,6 +108,24 @@ if(!fixed&&!navigator.onLine&&location.protocol!=='file:'){
 }
 // A tier without gzip can start on browsers that have WebGL 2 but no decompressor.
 const files=TC_INDEX.uploads[city+'-'+quality];
+// Phones on balanced keep the full scene geometry but use the light 512px PBR
+// surface set from the fast edition: the balanced 1024/1152px maps decode to
+// hundreds of MB of GPU textures and get the Safari tab killed on iPhone.
+let startGroups=files.start;
+if(mobile&&bj&&quality==='balanced'){
+ const fk='assets/textures/pbr/',fast=TC_INDEX.uploads[city+'-fast'];
+ const fg=fast?.start.find(g=>g.items.some(it=>it[0].startsWith(fk)));
+ if(fg){
+  const rest=[];
+  for(const g of files.start){
+   const keep=g.items.filter(it=>!it[0].startsWith(fk));
+   if(keep.length===g.items.length)rest.push(g);
+   else if(keep.length)rest.push({id:g.id,items:keep});
+  }
+  rest.push({id:fg.id,items:fg.items.filter(it=>it[0].startsWith(fk))});
+  startGroups=rest;
+ }
+}
 if(typeof window.DecompressionStream!=='function'){
  const ids=[...files.start.map(g=>g.id),...Object.values(files.base),...Object.values(files.near),files.sky?.id];
  if(ids.some(id=>id&&TC_INDEX.map[id].gzip)){can=false;fallback();return}
@@ -115,7 +133,7 @@ if(typeof window.DecompressionStream!=='function'){
 const init=q.get('shot');
 $('loading-overlay').style.backgroundImage="linear-gradient(#07191895,#061915cc),url('../atlas/view/"+poster+".webp')";
 const readLink=TCGuard.link;readLink.href='../atlas/index.html?city='+city+'&shot='+poster+'&quality='+quality;
-const parts=new Map(),blobs=new Map(),pending=new Map(),limit=mobile?3:4;
+const parts=new Map(),blobs=new Map(),pending=new Map(),limit=mobile?3:6;
 let jobs=0,received=0,dead=false,paintTimer=0;const queue=[],live=new Map(),isFile=location.protocol==='file:';
 const stopped=()=>dead||TCGuard.failed;
 function enqueue(work){return new Promise((ok,no)=>{if(stopped()){no(Error('已停止'));return}queue.push({work,ok,no});pump()})}
@@ -192,7 +210,7 @@ window.TC={complete,mobile,enableAudio,firstFrame,city,bj,quality,weak,fixed,cho
 $('cinema-canvas').addEventListener('webglcontextlost',e=>{e.preventDefault();if(!window.TC.closing)fail(Error('图形上下文丢失'))});
 window.addEventListener('pagehide',ev=>{if(!ev.persisted){for(const url of blobs.values())URL.revokeObjectURL(url);blobs.clear()}});
 
-Promise.all(files.start.filter(g=>g!==audioPack).map(register)).then(()=>script('shared/stage.js')).then(()=>{
+Promise.all(startGroups.filter(g=>g!==audioPack).map(register)).then(()=>script('shared/stage.js')).then(()=>{
  if(!window.__TWIN_CITIES__?.inspect)throw Error('三维内核未启动，请检查版本')
 }).catch(fail)
 })().catch(TCGuard.fail);

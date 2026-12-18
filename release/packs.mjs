@@ -8,8 +8,8 @@ function archive(data,original=false){
   const zipped=original?data:zlib.gzipSync(data,{level:3});
   const stream=zipped.length<data.length*.92?zipped:data;
   const parts=[];
-  for(let i=0;i<stream.length;i+=4*1024*1024){
-   const code=stream.subarray(i,i+4*1024*1024).toString('base64');
+  for(let i=0;i<stream.length;i+=512*1024){
+   const code=stream.subarray(i,i+512*1024).toString('base64');
    const chunk='packs/'+id+'-'+parts.length+'.js',body='TC.receive("'+id+'",'+parts.length+',"'+code+'");';
    w(chunk,body);parts.push([chunk,body.length]);
   }

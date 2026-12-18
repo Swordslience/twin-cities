@@ -93,12 +93,12 @@ export function createSquare(parent, bank, gltfLoader, renderer) {
     model.traverse(obj=>{
       if (!obj.isMesh) return;
       for(const m of [obj.material].flat()) for(const tex of [m?.map,m?.normalMap]){
-        if(tex?.image?.width>=1400) surfaces.add(tex);
+        if(tex?.image?.width>=(TC.mobile?512:1400)) surfaces.add(tex);
       }
     });
     for(const tex of surfaces){
-      const img=tex.image,limit=(img.width>4600 || bank.tier!=='ultra' && model.name!=='sq_plaza_monument') ? 2048 : (isFast?1024:bank.tier==='balanced'?2048:4096);
-      if(bank.tier!=='ultra' &&img.width>limit && typeof ImageBitmap!=='undefined' && img instanceof ImageBitmap){
+      const img=tex.image,limit=TC.mobile?1024:(img.width>4600 || bank.tier!=='ultra' && model.name!=='sq_plaza_monument') ? 2048 : (isFast?1024:bank.tier==='balanced'?2048:4096);
+      if((TC.mobile || bank.tier!=='ultra') &&img.width>limit && typeof ImageBitmap!=='undefined' && img instanceof ImageBitmap){
         try{
           const scaled=await createImageBitmap(img,{resizeWidth:limit,resizeHeight:Math.round(limit*img.height/img.width),resizeQuality:'high',colorSpaceConversion:'none',premultiplyAlpha:'none'});
           tex.image=scaled;tex.needsUpdate=true;img.close();

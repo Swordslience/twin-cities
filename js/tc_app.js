@@ -167,6 +167,36 @@ draco.setWorkerLimit(TC.weak?1:2);
 draco.setDecoderPath('vendor/three/jsm/libs/draco/gltf/');
 const gltfLoader = new GLTFLoader();
 gltfLoader.setDRACOLoader(draco);
+// On phones, decode embedded GLB images one at a time and cap them at 1024px
+// before they become ImageBitmaps. The square monument alone ships 11 4K-5K
+// maps (427 MB decoded RGBA); Safari kills the tab if they are decoded together.
+if(TC.mobile&&gltfLoader.textureLoader?.isImageBitmapLoader){
+  const cap=1024,tl=gltfLoader.textureLoader;
+  let chain=Promise.resolve();
+  tl.load=function(url,onLoad,onProgress,onError){
+    tl.manager?.itemStart?.(url);
+    const job=chain.then(async()=>{
+      try{
+        const res=await fetch(url,{credentials:tl.crossOrigin==='anonymous'?'same-origin':'include',headers:tl.requestHeader});
+        if(!res.ok)throw Error('图片载入失败 '+res.status);
+        const blob=await res.blob();
+        let bmp;
+        try{bmp=await createImageBitmap(blob,{premultiplyAlpha:'none',colorSpaceConversion:'none'})}
+        catch(_){bmp=await createImageBitmap(blob)}
+        if(Math.max(bmp.width,bmp.height)>cap){
+          const s=cap/Math.max(bmp.width,bmp.height),w=Math.max(1,Math.round(bmp.width*s)),h=Math.max(1,Math.round(bmp.height*s));
+          let small=null;
+          try{small=await createImageBitmap(bmp,{resizeWidth:w,resizeHeight:h,resizeQuality:'high',premultiplyAlpha:'none',colorSpaceConversion:'none'})}catch(_){}
+          if(!small){const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(bmp,0,0,w,h);small=c}
+          bmp.close?.();bmp=small;
+        }
+        onLoad?.(bmp);
+      }catch(e){onError?.(e)}
+      finally{tl.manager?.itemEnd?.(url)}
+    });
+    chain=job.catch(()=>{});
+  };
+}
 const stream=districtStream(gltfLoader,wake);
 const palaceCraft = BJ ? createPalaceCraft(bjGroup, matBank, QUALITY_TIER) : {update(){}};
 const gallery = installGallery(gltfLoader);
@@ -443,7 +473,7 @@ MODEL_SPECS.forEach((spec) => {
       if (loadStatusEl) loadStatusEl.textContent = `已读取本章建筑  ${loadedCount}/${MODEL_SPECS.length} (${pct}%)`;
       if (loadedCount === MODEL_SPECS.length) {
         Promise.all([texturesReady, fineAssets.start(),skyEnv.daylightReady]).then(async ([ok]) => {
-          if(ok){if(BJ)await squareContext.userData.ready;
+          if(ok){if(BJ&&!(TC.mobile&&!IS_FAST))await squareContext.userData.ready;
           // Avoid retaining decoder scratch heaps during shader compilation and texture upload.
           // The parsed models, original texture dimensions and all cache entries stay intact.
           if(BJ&&!IS_FAST){

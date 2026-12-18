@@ -183,12 +183,13 @@ export function createFineAssets(group, loader, quality) {
     const load = async () => {
       while (queue.length) {
         const id = queue.shift();
-        if(!fast){
+        if(!fast&&!TC.mobile){
           for(const [i,level] of levels.entries())if(TC.files.base['assets/fine/'+id+'-'+level+'.glb'])await fetchLevel(id,i);
           continue;
         }
-        // Only fetch levels actually present in this tier's manifest. A few
-        // single-LOD assets (e.g. jialiang) ship close-only, also for fast.
+        // Phones start with one coarse LOD per kind; closer levels are fetched
+        // lazily only when the camera settles on a visible object (saves ~28 MB
+        // of balanced scans and their textures during first load).
         for (const i of [0,1,2]) {
           if (TC.files.base['assets/fine/'+id+'-'+levels[i]+'.glb']) { await fetchLevel(id,i); break; }
         }
@@ -246,7 +247,8 @@ export function createFineAssets(group, loader, quality) {
       if (id === 'tree') arr.sort((a,b) => a.distance - b.distance);
       for (const p of arr) {
         const px = screen * p.extent / Math.max(.1,p.distance);
-        if(!p.onScreen || (px<(fast?4:1.8)&&p.distance>520))continue;
+        const cullPx=fast?4:TC.mobile?4:1.8,cullDist=fast||TC.mobile?160:520;
+        if(!p.onScreen || (px<cullPx&&p.distance>cullDist))continue;
         let level = 0;
         if (p.onScreen && mode === 'beijing') {
           if (id === 'tree') {
@@ -261,7 +263,7 @@ export function createFineAssets(group, loader, quality) {
           }
         }
         if(fast)level=Math.min(1,level);let key = id + '-' + levels[level];
-        if (fast && level && TC.files.base['assets/fine/'+key+'.glb'] && !meshes.has(key) && !pending.has(key) && !failed.has(key))
+        if ((fast||TC.mobile) && level && TC.files.base['assets/fine/'+key+'.glb'] && !meshes.has(key) && !pending.has(key) && !failed.has(key))
           requested.set(key,{id,level,score:Math.max(px,requested.get(key)?.score || 0)});
         while (level && !meshes.has(key)) key = id + '-' + levels[--level];
         const pair = meshes.get(key) || meshes.get(id+'-medium') || meshes.get(id+'-close');
