@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="icon" href="data:," />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>双城纪：明清紫禁城全中轴 vs 永恒之城古罗马 · 高中历史第10课</title>
+  <link rel="stylesheet" href="css/cinema.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/build/three.module.js",
+        "three/addons/": "./vendor/three/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="cinema-canvas"></canvas>
+
+  <!-- Loading Curtain -->
+  <div id="loading-overlay">
+    <div class="loading-title">双城纪 · 紫禁城与古罗马</div>
+    <div class="loading-sub" id="loading-status">正在流式加载现存北京故宫全中轴与古罗马四层大斗兽场街区…</div>
+    <div class="loading-bar"><div id="loading-bar-fill"></div></div>
+  </div>
+
+  <!-- Projected 3D Landmark Pins -->
+  <div id="pins-layer"></div>
+
+  <!-- Top Cinema Bar: Left Brand + Center 3-World Switcher + Right Actions -->
+  <header class="top-bar">
+    <div class="brand-box">
+      <div class="brand-crest">双</div>
+      <div class="brand-text">
+        <h1>双城纪 · 礼制中轴 vs 永恒之城</h1>
+        <p>选择性必修2 · 第10课《古代的村落、集镇和城市》②</p>
+      </div>
+      <span id="fps-badge">-- FPS</span>
+    </div>
+
+    <!-- Center Standalone World Switcher (Solo Beijing / Solo Rome / Scaled Comparison!) -->
+    <nav class="world-switcher" id="world-mode-tabs"></nav>
+
+    <div class="top-actions">
+      <button class="hud-btn" id="btn-kaogongji" title="叠加《周礼·考工记》7句全息金线蓝图">📐 考工金线</button>
+      <button class="hud-btn active" id="btn-cutaway" title="切换五层复合公寓纵剖视图 / 完整立面">🔪 公寓纵剖</button>
+      <button class="hud-btn" id="btn-thermal" title="进入双城缩比沙盘并叠加四色功能对比">🗺 功能对比</button>
+      <button class="hud-btn" id="btn-height" aria-pressed="false">原始比例</button>
+      <button class="hud-btn active" id="btn-pins" title="显示或隐藏3D地标导览标签">📍 地标</button>
+      <button class="hud-btn" id="btn-mood" title="切换四种电影天光氛围">☀ 盛世晴昼</button>
+      <button class="hud-btn active" id="btn-audio" title="开启或静音豆包语音2.0播讲">🔊 豆包配音</button>
+      <button class="hud-btn" id="btn-quality" title="切换画质：最高画质 / 均衡模式 / 均衡模式（贴图版） / 轻量模式">🏔 最高画质</button>
+      <a class="hud-btn pano-cta" id="btn-pano" href="https://pano.dpm.org.cn/#/" target="_blank" rel="noopener" title="打开故宫博物院官方「全景故宫」实景对照">🏛 全景故宫</a>
+      <button class="hud-btn" id="btn-fullscreen" title="进入或退出浏览器全屏模式（F）">⛶ 全屏</button>
+      <button class="hud-btn ai-cta" id="btn-ai" title="打开AI历史实景研学舱">🤖 AI 研学</button>
+    </div>
+  </header>
+
+  <!-- Left Cinema Editorial Story & Inquiry Card -->
+  <section class="story-card">
+    <div class="story-top-row">
+      <div class="story-eyebrow" id="info-eyebrow">现存明清故宫全中轴复刻</div>
+      <button id="hide-panels" title="隐藏讲解卡和界面（H）">净览</button>
+      <button id="story-toggle" title="收起或展开讲解卡片">▾ 收起</button>
+    </div>
+    <h2 class="story-title" id="info-title">紫禁城全景</h2>
+    <div class="story-body">
+      <p class="story-sub" id="info-sub"></p>
+      <div class="story-badge" id="info-badge"></div>
+      <div class="story-question" id="info-question"></div>
+    </div>
+  </section>
+
+  <!-- Interactive《周礼·考工记》7-Clause Holographic Blueprint Stepper -->
+  <section id="kaogongji-bar">
+    <div class="kg-header">
+      <span class="kg-title">📐 《周礼·考工记》全息金线逐句点亮</span>
+      <span class="kg-note">理想王城规制（非实测）</span>
+    </div>
+    <div id="kg-clause-btns"></div>
+    <div id="kg-gloss"></div>
+    <div id="kg-compare"></div>
+  </section>
+
+  <!-- 4-Color Functional Zoning Comparison Legend -->
+  <section id="thermal-legend">
+    <div class="tl-title">🗺 中西古代城市四色功能区划对比（两城独立缩放）</div>
+    <div class="tl-row"><span class="tl-swatch" style="background:#ff3b4e"></span><div><strong>🔴 政治权力</strong>：北京紫禁中轴宫城压倒性统领全城；罗马议事台体量克制</div></div>
+    <div class="tl-row"><span class="tl-swatch" style="background:#ff922b"></span><div><strong>🟠 军事与工程脊梁</strong>：北京筒子河高墙角楼严防；罗马148米高架渡槽贯穿全城</div></div>
+    <div class="tl-row"><span class="tl-swatch" style="background:#ffd43b"></span><div><strong>🟡 经济商业</strong>：北京收束于北端“后市”；罗马广场与五层公寓底层遍布商铺</div></div>
+    <div class="tl-row"><span class="tl-swatch" style="background:#b16bff"></span><div><strong>🟣 宗教与市民娱乐</strong>：罗马四层大斗兽场、山丘万神殿、公共浴场与中庭极度辉煌</div></div>
+  </section>
+
+  <!-- Right 3-Persona AI Pedagogy Drawer -->
+  <aside id="ai-drawer">
+    <div class="ai-head">
+      <h3>🤖 双城纪 · AI 实景研学舱</h3>
+      <button id="ai-close" title="关闭">✕</button>
+    </div>
+    <div id="ai-role-tabs"></div>
+    <div id="ai-chat-log"></div>
+    <div id="ai-quick-chips"></div>
+    <div class="ai-input-row">
+      <input id="ai-input" type="text" placeholder="向考工大匠、普里姆斯或高考导师提问…" />
+      <button id="ai-send">发送</button>
+    </div>
+  </aside>
+
+  <!-- Bottom Dynamic Director Shot Dock -->
+  <nav class="bottom-dock" aria-label="场景视角">
+    <button class="shot-scroll" id="shots-back" aria-label="向左浏览视角" hidden>‹</button>
+    <div id="shot-strip"></div>
+    <button class="shot-scroll" id="shots-next" aria-label="向右浏览视角" hidden>›</button>
+  </nav>
+
+  <button id="show-panels" title="恢复界面（Esc）" hidden>显示界面</button>
+  <span class="square-caption">当代北京 · 方位示意</span>
+  <a class="map-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">部分建筑轮廓 © OpenStreetMap 贡献者 · ODbL</a>
+
+  <script type="module" src="js/tc_app.js"></script>
+</body>
+</html>

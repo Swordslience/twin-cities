@@ -1,0 +1,146 @@
+(()=>{
+'use strict';
+const $=i=>document.getElementById(i),param=new URLSearchParams(location.search),file=location.protocol==='file:',root=new URL('./',location.href).href;
+const scope='twin17@'+root,local=scope+'|objects',ledger=scope+'|sets',dial=$('storage'),tiers=['baked','fast','balanced','ultra'],labels={baked:'均衡模式（贴图版）',fast:'轻量模式',balanced:'均衡模式',ultra:'最高画质'};
+let readySet=new Set(),running=false,generation=0,controller;
+const hash=p=>p==='book.js'?BOOK.id:BOOK.files[p][1],size=p=>p==='book.js'?0:BOOK.files[p][0],key=p=>root+'.cached/'+hash(p),idx=k=>root+'.sets/'+k;
+const edition=()=>$('city').value+'-'+$('tier').value,mb=n=>(n/1e6).toFixed(1)+' MB';
+$('city').value=param.get('city')==='rome'?'rome':'beijing';
+function syncTiers(){const o=$('tier').querySelector('option[value="baked"]');if(!o)return;const can=!!BOOK.editions[$('city').value+'-baked'];o.hidden=o.disabled=!can;if(can)$('tier').value='baked';else if($('tier').value==='baked')$('tier').value='ultra'}
+syncTiers();
+// Entry pages no longer carry a quality preset: every chapter asks the visitor to pick a tier on arrival.
+function link(){
+ for(const city of ['beijing','rome']){
+ const a=city==='beijing'?'pan':'arena';
+ $(city).href=city+'/index.html';
+ $(a).href=city+'/index.html?shot='+(city==='beijing'?'fc_joint':'rm_colosseum');
+ $(city).parentNode.querySelector('a[href^="atlas"]').href='atlas/index.html?city='+city;
+ }
+ const summary=Array.from(readySet,k=>(k.startsWith('beijing')?'北京 · ':'古罗马 · ')+labels[k.split('-')[1]]).join('、');
+ $('note').textContent=file?'本机离线版　·　解压后可直接使用。进入章节后自己选一档画质，老电脑可以选轻量模式，图览无需 3D 显卡。':summary?'已缓存　·　'+summary+'。进入章节后仍可自选画质；断网时请选已缓存的档位。':'最高画质（电脑 · RTX 3060 以上）首次载入约 '+mb(Object.values(BOOK.editions['beijing-ultra']).flat().reduce((n,p)=>n+size(p),0))+'。建议先用右上角「课前缓存」整档下载；手机或旧电脑也可以直接进章节选均衡画质 / 轻量模式。';
+}
+link();
+const enabled=!file&&window.isSecureContext&&'caches' in window&&'serviceWorker' in navigator;
+// Check the live controller, not just navigator.serviceWorker.ready (may be an ancestor).
+const swURL=root+'sw.js';
+async function matches(){
+ const sw=navigator.serviceWorker.controller;
+ if(!sw||sw.scriptURL!==swURL)return false;
+ return new Promise(resolve=>{
+   const channel=new MessageChannel();
+   const stop=value=>{clearTimeout(timer);channel.port1.close();resolve(value)};
+   const timer=setTimeout(()=>stop(false),1800);
+   channel.port1.onmessage=e=>stop(e.data?.id===BOOK.id&&e.data?.root===root);
+   try{sw.postMessage('tc-version',[channel.port2])}catch{stop(false)}
+ })
+}
+const ctrl=enabled&&navigator.serviceWorker.controller;
+const ctrlBase=ctrl?ctrl.scriptURL.replace(/\/[^/]*$/,''):'';
+// 嵌套在更大的站点（例如 /history/）下时，父级 SW 仍算“祖先”而不是外来冲突：
+// 照常注册本目录 ./sw.js，由本 SW 的 clients.claim() 接管本目录页面。
+const foreign=!!(ctrl&&ctrl.scriptURL!==swURL&&!(swURL.startsWith(ctrlBase+'/')));
+const registration=enabled&&!foreign?navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'}).catch(()=>null):null;
+async function connected(){
+ if(!enabled||foreign)return false;
+ if(await matches())return true;
+ await Promise.race([registration,new Promise(ok=>setTimeout(ok,3500))]);
+ for(let i=0;i<18;i++){
+   if(await matches())return true;
+   await new Promise(ok=>setTimeout(ok,150))
+ }
+ return false
+}
+if(enabled)navigator.serviceWorker.addEventListener('controllerchange',async()=>{
+ if(await matches()){update().catch(()=>{});return}
+ readySet.clear();link();controller?.abort();
+ $('note').textContent='缓存服务已变更。请刷新目录并重新检查课前缓存。';
+ $('open').hidden=true;$('save').hidden=true
+});
+async function existing(){
+ const cc=await caches.open(local);return new Set((await cc.keys()).map(r=>r.url))
+}
+async function update(){
+ if(!enabled)return;if(!await matches()){readySet.clear();link();return}const hits=await existing(),c=await caches.open(ledger);readySet.clear();
+ for(const [id,obj] of Object.entries(BOOK.editions))if(await c.match(idx(id))&&[...Object.values(obj).flat(),'book.js'].every(p=>hits.has(key(p))))readySet.add(id);
+ link()
+}
+update().catch(()=>{});
+function busy(b){running=b;for(const id of ['city','tier','clear','close'])$(id).disabled=b;$('save').textContent=b?'停止缓存':'一键缓存'}
+function paint(groups,hits){
+ let total=0,loaded=0;$('packages').replaceChildren();
+ for(const [label,paths] of Object.entries(groups)){
+ const bytes=paths.reduce((n,p)=>n+size(p),0),done=paths.reduce((n,p)=>n+(hits.has(key(p))?size(p):0),0);
+ total+=bytes;loaded+=done;const row=document.createElement('div');row.innerHTML='<span>'+label+'</span><small>'+(file?'本机':done===bytes?'已齐备':done>0?mb(done):'待缓存')+'　/　'+mb(bytes)+'</small>';$('packages').append(row)
+ }
+ $('status').textContent=file?'本机资源合计 '+mb(total):mb(loaded)+' / '+mb(total)+'　'+Math.round(100*loaded/total)+'%';$('storage').querySelector('progress').value=file?1:loaded/total
+}
+async function menu(){
+ const seq=++generation,id=edition(),groups=BOOK.editions[id];
+ $('notice').textContent=file?'此为本机直开版，资源随文件提供。保留整个目录即可断网使用。':enabled?'先下载所选章节。断网后用同一浏览器打开目录，选择已缓存的画质。相同资源只下载一次。':'浏览器缓存需要 HTTPS 或 localhost。也可解压独立离线包在本机使用。';
+ $('save').hidden=$('clear').hidden=!enabled;$('open').hidden=true;$('open').href=$('city').value+'/index.html?quality='+$('tier').value;
+ let hits=new Set();
+ try{if(enabled){await update();hits=await existing()}}catch{$('notice').textContent='浏览器无法使用缓存，请改用离线包。';$('save').hidden=$('clear').hidden=true}
+ if(seq!==generation)return;
+ if(foreign){
+  $('notice').textContent='检测到其他缓存服务。本页已暂停课前缓存，请使用独立站点或本机离线包。';
+  $('save').hidden=$('clear').hidden=true
+ }
+ paint(groups,hits);$('open').hidden=!file&&!readySet.has(id);
+ if(readySet.has(id))$('save').hidden=true
+}
+const preview=()=>menu().catch(e=>$('status').textContent=e.message);
+$('city').onchange=()=>{syncTiers();preview()};$('tier').onchange=preview;$('cache').onclick=()=>{const asked=param.get('tier');if(tiers.includes(asked)&&BOOK.editions[$('city').value+'-'+asked])$('tier').value=asked;dial.showModal();preview()};$('close').onclick=()=>dial.close();dial.oncancel=e=>{if(running)e.preventDefault()};
+async function remove(){
+ const id=edition();if(!confirm('清除本章此档缓存？其他已缓存档位共用的内容会保留。'))return;
+ busy(true);$('save').disabled=true;
+ try{
+ const c=await caches.open(ledger),data=await caches.open(local);
+ await c.delete(idx(id));const keep=new Set();
+ for(const r of await c.keys())for(const url of await (await c.match(r)).json())keep.add(url);
+ for(const r of await data.keys())if(!keep.has(r.url))await data.delete(r);
+ await update();await menu()
+ }catch(e){$('status').textContent=e.message}finally{busy(false);$('save').disabled=false}
+}
+$('clear').onclick=remove;
+async function download(p,c,signal){
+ for(let n=0;;n++){
+ if(signal.aborted)throw Error('已停止');
+ const ctrl=new AbortController(),abort=()=>ctrl.abort(),timer=setTimeout(abort,70000);signal.addEventListener('abort',abort,{once:true});
+ try{
+  let resp=await fetch(root+p,{cache:'reload',signal:ctrl.signal});
+  if(!resp.ok)throw Error('下载失败 '+p);
+  let buf=await resp.arrayBuffer();
+  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buf)),b=>b.toString(16).padStart(2,'0')).join('');
+  if(p==='book.js'?new TextDecoder().decode(buf)!=='self.BOOK='+JSON.stringify(BOOK)+';':digest!==hash(p))throw Error('文件校验失败 '+p);
+  const type=p.endsWith('.js')?'text/javascript':p.endsWith('.css')?'text/css':p.endsWith('.webp')?'image/webp':'text/html';
+  await c.put(key(p),new Response(buf,{headers:{'Content-Type':type+'; charset=utf-8'}}));return
+ }catch(e){if(signal.aborted||e.name==='QuotaExceededError'||n>=2)throw e;await new Promise(r=>setTimeout(r,450*(n+1)))}
+ finally{clearTimeout(timer);signal.removeEventListener('abort',abort)}
+ }
+}
+$('save').onclick=async()=>{
+ if(running){controller?.abort();return}
+ busy(true);controller=new AbortController();const id=edition(),groups=BOOK.editions[id];let warn='';
+ try{
+ ++generation;
+ if(foreign)throw Error('本页受其他缓存服务控制，请使用独立路径或离线包。');
+ if(!await connected())throw Error('离线服务未就绪，请连接网络并刷新。');
+ const hits=await existing(),paths=[...Object.values(groups).flat(),'book.js'],todo=paths.filter(p=>!hits.has(key(p))),cc=await caches.open(local),inc=await caches.open(ledger);
+ await inc.put(idx(id),new Response(JSON.stringify(paths.map(key))));
+ async function worker(){while(todo.length&&!controller.signal.aborted){const p=todo.shift();await download(p,cc,controller.signal);hits.add(key(p));paint(groups,hits)}}
+ const jobs=await Promise.allSettled([worker(),worker(),worker(),worker()]);
+ if(controller.signal.aborted)throw Error('已停止');
+ const bad=jobs.find(j=>j.status==='rejected');if(bad)throw bad.reason;
+ if(!await matches())throw Error('缓存版本变化，请刷新目录。');
+ const confirmed=await existing();
+ if(!paths.every(p=>confirmed.has(key(p))))throw Error('仍有未完成资源');
+ }catch(e){warn=controller.signal.aborted?'已停止，已完成的资源会保留。':e.name==='QuotaExceededError'?'本机空间不足，请清除其他档位或选用轻量。':'缓存未完成，可重试。'+e.message}
+ finally{
+ busy(false);
+ try{await update();await menu()}catch{warn='浏览器缓存不可用'}
+ if(!warn&&!readySet.has(id))warn='缓存未完成，请刷新重试。';
+ $('notice').textContent=warn||'本章已准备好。现在可以断网，使用同一浏览器上课。'
+ }
+};
+if(param.has('cache'))$('cache').click();
+})();

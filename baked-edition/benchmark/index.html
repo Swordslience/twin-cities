@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<link rel="icon" href="data:,">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>双城纪 R22 均衡模式（贴图版） · 1×/4×/5× CPU 降速对比</title>
+<style>
+:root{--bg:#10151b;--panel:#18212a;--panel2:#1f2a35;--line:#2d3b49;--txt:#e9eef3;--muted:#9fb0c0;--gold:#e7b65a;--red:#c0392b;--green:#3ea676;--blue:#5aa9e6}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--txt);font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;line-height:1.65}
+a{color:var(--gold)}
+.wrap{max-width:1180px;margin:0 auto;padding:0 20px 70px}
+header.hero{padding:38px 0 22px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#16212b 0%,var(--bg) 100%)}
+.hero h1{font-size:30px;margin:0 0 8px;letter-spacing:.5px}
+.hero .sub{color:var(--muted);font-size:15px;margin:0}
+.badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.badge{border:1px solid var(--line);background:var(--panel);color:var(--txt);padding:4px 10px;border-radius:999px;font-size:13px}
+.badge.gold{border-color:#7a5a22;color:var(--gold)}
+.notice{margin:20px 0 0;padding:14px 16px;border-left:4px solid var(--gold);background:#1b2430;border-radius:8px;font-size:14px;color:#d6dee6}
+.notice strong{color:var(--gold)}
+section{margin-top:34px}
+h2{font-size:21px;margin:0 0 12px;letter-spacing:.4px}
+h2 small{font-weight:400;color:var(--muted);font-size:13px;margin-left:8px}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.card .k{font-size:13px;color:var(--muted)}
+.card .v{font-size:26px;font-weight:700;margin-top:4px;color:#fff}
+.card .d{font-size:13px;margin-top:4px;color:var(--green)}
+.card .d.warn{color:var(--gold)}
+.tabs{display:flex;gap:8px;margin:6px 0 12px;flex-wrap:wrap}
+.tab{border:1px solid var(--line);background:var(--panel);color:var(--txt);padding:7px 16px;border-radius:8px;cursor:pointer;font-size:14px}
+.tab.on{background:var(--gold);color:#1a1408;border-color:var(--gold);font-weight:700}
+.tab small{opacity:.75;font-weight:400}
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;min-width:720px;font-size:14px}
+th,td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{background:var(--panel2);color:#cdd8e2;font-weight:600}
+th:first-child,td:first-child{text-align:left}
+tr:last-child td{border-bottom:none}
+td.good{color:#7fe0ae;font-weight:600}
+td.bad{color:#f0a59c}
+.note{font-size:13px;color:var(--muted);margin-top:8px}
+.legend{display:flex;gap:18px;align-items:center;font-size:13px;color:var(--muted);margin-bottom:10px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+.compare{margin:0 0 22px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+.compare figcaption{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:baseline;margin:2px 2px 10px}
+.compare figcaption strong{font-size:16px}
+.compare figcaption span{font-size:13px;color:var(--muted)}
+.cmp-wrap{position:relative;border-radius:8px;overflow:hidden;user-select:none;background:#000}
+.cmp-wrap img{display:block;width:100%;height:auto;pointer-events:none}
+.cmp-wrap .top{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;clip-path:inset(0 calc(100% - var(--pos)) 0 0)}
+.cmp-wrap .handle{position:absolute;top:0;bottom:0;left:var(--pos);width:2px;background:#fff;box-shadow:0 0 6px rgba(0,0,0,.8);pointer-events:none}
+.cmp-wrap .tag{position:absolute;top:10px;padding:3px 9px;border-radius:6px;font-size:12px;background:rgba(10,14,18,.72);backdrop-filter:blur(4px)}
+.tag-l{left:10px}.tag-r{right:10px;color:var(--gold)}
+.cmp-wrap input[type=range]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.detail{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.detail img{display:block;width:100%;height:auto}
+.detail figcaption{padding:8px 10px;font-size:13px;color:#cdd8e2}
+ul.clean{margin:6px 0 0;padding-left:20px;color:#d4dde5;font-size:14px}
+ul.clean li{margin-bottom:6px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.panel h3{margin:0 0 8px;font-size:16px}
+.panel p{margin:0;font-size:14px;color:#cfd9e2}
+.gate{border-color:#6c5120;background:#1e2631}
+.gate strong{color:var(--gold)}
+.footer{margin-top:40px;border-top:1px solid var(--line);padding-top:16px;color:var(--muted);font-size:13px}
+@media(max-width:900px){.cards{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:repeat(2,1fr)}.two{grid-template-columns:1fr}}
+@media(max-width:560px){.grid{grid-template-columns:1fr}.hero h1{font-size:24px}}
+</style>
+</head>
+<body>
+<header class="hero"><div class="wrap">
+  <h1>双城纪 · R22 均衡模式（贴图版）</h1>
+  <p class="sub">北京全 53 镜 · Intel HD Graphics 4600 目标机 · 1× / 4× / 5× CPU 降速对照（主要看 5×）</p>
+  <div class="badges">
+    <span class="badge gold">独立版本 · 不动 R21 收口版</span>
+    <span class="badge">原生分辨率渲染 · 不锁 1080p</span>
+    <span class="badge">正午大太阳 · 3D 自由观察</span>
+    <span class="badge">可点击细部：走兽 / 仙人骑凤 / 龙 / 狮</span>
+  </div>
+  <div class="notice"><strong>先说清楚：</strong>本页是同一台开发机上的 CPU 降速模拟（Edge 无头模式，1280×720），只用于筛方案与看相对趋势，<strong>不代表 HD 4600 真机帧率</strong>。降速只作用于 CPU，不会把显卡和内存变成 HD 4600 + 8GB DDR3。最终以教室那台 HD 4600 实测与人工终审为准。</div>
+</div></header>
+
+<div class="wrap">
+<section>
+  <h2>一眼结论 <small>5× CPU 降速档（对应用户要求的 1/5 速度）</small></h2>
+  <div class="cards">
+    <div class="card"><div class="k">拖拽旋转 · 平均帧时间</div><div class="v">20.85 ms</div><div class="d">旧均衡模式 35.79 ms → 约 −42%</div></div>
+    <div class="card"><div class="k">拖拽旋转 · 帧率</div><div class="v">48.0 fps</div><div class="d">旧均衡模式 27.9 fps → 约 +72%</div></div>
+    <div class="card"><div class="k">拖拽旋转 · p95 帧时间</div><div class="v">27.8 ms</div><div class="d">旧均衡模式 41.8 ms → 约 −33%</div></div>
+    <div class="card"><div class="k">1× 冷启动（噪声较大）</div><div class="v">7.3 s</div><div class="d">旧均衡模式 23.6 s（仅参考）</div></div>
+  </div>
+  <p class="note">冷启动受缓存/系统负载影响大，重复次数少，只作参考；旋转与转场在资源加载完成后测量。5× 下 baked 终态 <code>fc_lattice</code> 的三角数/绘制调用一度高于旧均衡模式（细部流式加载完成后 244 calls / 2.94M tris），但帧时间仍更低，说明合批减少调用与 Lambert 材质降低了 CPU 侧开销；GPU 侧压力仍需 HD 4600 实测。</p>
+</section>
+
+<section>
+  <h2>降速档位数据 <small>点击切换 1× / 4× / 5×</small></h2>
+  <div class="tabs" id="tabs"></div>
+  <div class="legend"><span><i class="dot" style="background:#e7b65a"></i>R22 均衡模式（贴图版）</span><span><i class="dot" style="background:#8fa3b5"></i>R21 均衡模式（原版）</span></div>
+  <div class="table-wrap"><table id="tbl"></table></div>
+  <p class="note">测试口径：同一台机器、同一 1280×720 视口、同一机位与同一条转场路线（fc_courtyard → fc_taihe → fc_eaves → fc_lattice）；冷启动单独测，旋转为鼠标拖拽约 2 秒，转场记录切换过程实际耗时（wall）与帧间隔。CPU 降速通过 CDP Emulation.setCPUThrottlingRate 设置。</p>
+</section>
+
+<section>
+  <h2>同机位并排对照 <small>拖动中间滑杆：左 = R21 均衡模式（原版），右 = R22 均衡模式（贴图版）；均为最终构建</small></h2>
+  
+  <figure class="compare" data-id="fc_courtyard">
+    <figcaption><strong>太和殿广场（正面）</strong><span>正午大太阳 · 同一机位、同一分辨率、净览模式</span></figcaption>
+    <div class="cmp-wrap" style="--pos:50%">
+      <img class="base" src="shots/baked_fc_courtyard.jpg" alt="R22 均衡模式（贴图版） fc_courtyard">
+      <img class="top" src="shots/balanced_fc_courtyard.jpg" alt="R21 均衡模式（原版） fc_courtyard">
+      <span class="tag tag-l">R21 均衡模式（原版）</span>
+      <span class="tag tag-r">R22 均衡模式（贴图版）</span>
+      <div class="handle" aria-hidden="true"></div>
+      <input type="range" min="0" max="100" value="50" aria-label="拖动对比 R21 均衡模式（原版） 与 R22 均衡模式（贴图版）">
+    </div>
+  </figure>
+  <figure class="compare" data-id="fc_taihe">
+    <figcaption><strong>太和殿（斜侧）</strong><span>屋脊、走兽与汉白玉台基层次</span></figcaption>
+    <div class="cmp-wrap" style="--pos:50%">
+      <img class="base" src="shots/baked_fc_taihe.jpg" alt="R22 均衡模式（贴图版） fc_taihe">
+      <img class="top" src="shots/balanced_fc_taihe.jpg" alt="R21 均衡模式（原版） fc_taihe">
+      <span class="tag tag-l">R21 均衡模式（原版）</span>
+      <span class="tag tag-r">R22 均衡模式（贴图版）</span>
+      <div class="handle" aria-hidden="true"></div>
+      <input type="range" min="0" max="100" value="50" aria-label="拖动对比 R21 均衡模式（原版） 与 R22 均衡模式（贴图版）">
+    </div>
+  </figure>
+  <figure class="compare" data-id="fc_lattice">
+    <figcaption><strong>午门格扇（近景）</strong><span>红漆、金龙纹、窗纸与檐下阴影</span></figcaption>
+    <div class="cmp-wrap" style="--pos:50%">
+      <img class="base" src="shots/baked_fc_lattice.jpg" alt="R22 均衡模式（贴图版） fc_lattice">
+      <img class="top" src="shots/balanced_fc_lattice.jpg" alt="R21 均衡模式（原版） fc_lattice">
+      <span class="tag tag-l">R21 均衡模式（原版）</span>
+      <span class="tag tag-r">R22 均衡模式（贴图版）</span>
+      <div class="handle" aria-hidden="true"></div>
+      <input type="range" min="0" max="100" value="50" aria-label="拖动对比 R21 均衡模式（原版） 与 R22 均衡模式（贴图版）">
+    </div>
+  </figure>
+  <figure class="compare" data-id="fc_beasts">
+    <figcaption><strong>檐角走兽列</strong><span>走兽、垂兽与瓦垄细节</span></figcaption>
+    <div class="cmp-wrap" style="--pos:50%">
+      <img class="base" src="shots/baked_fc_beasts.jpg" alt="R22 均衡模式（贴图版） fc_beasts">
+      <img class="top" src="shots/balanced_fc_beasts.jpg" alt="R21 均衡模式（原版） fc_beasts">
+      <span class="tag tag-l">R21 均衡模式（原版）</span>
+      <span class="tag tag-r">R22 均衡模式（贴图版）</span>
+      <div class="handle" aria-hidden="true"></div>
+      <input type="range" min="0" max="100" value="50" aria-label="拖动对比 R21 均衡模式（原版） 与 R22 均衡模式（贴图版）">
+    </div>
+  </figure>
+</section>
+
+<section>
+  <h2>细部与打磨点 <small>最终构建实拍 · 走兽/仙人/龙/狮可在地图「太和殿细部」点击进入</small></h2>
+  <div class="grid">
+  <figure class="detail">
+    <img src="shots/fc_beastdragon.jpg" alt="走兽·龙（太和殿檐角细部）" loading="lazy">
+    <figcaption>走兽·龙（太和殿檐角细部）</figcaption>
+  </figure>
+  <figure class="detail">
+    <img src="shots/fc_xianren.jpg" alt="仙人骑凤（太和殿檐角细部）" loading="lazy">
+    <figcaption>仙人骑凤（太和殿檐角细部）</figcaption>
+  </figure>
+  <figure class="detail">
+    <img src="shots/fc_incense.jpg" alt="铜炉与格扇（太和殿丹陛）" loading="lazy">
+    <figcaption>铜炉与格扇（太和殿丹陛）</figcaption>
+  </figure>
+  <figure class="detail">
+    <img src="shots/fc_tablet.jpg" alt="太和殿匾额" loading="lazy">
+    <figcaption>太和殿匾额</figcaption>
+  </figure>
+  <figure class="detail">
+    <img src="shots/fc_qinan.jpg" alt="祈年殿" loading="lazy">
+    <figcaption>祈年殿</figcaption>
+  </figure>
+  <figure class="detail">
+    <img src="shots/fc_shore.jpg" alt="护城河水面" loading="lazy">
+    <figcaption>护城河水面</figcaption>
+  </figure>
+  <figure class="detail">
+    <img src="shots/sq_memorial.jpg" alt="纪念堂群雕" loading="lazy">
+    <figcaption>纪念堂群雕</figcaption>
+  </figure>
+  <figure class="detail">
+    <img src="shots/fc_rockery.jpg" alt="堆秀山太湖石" loading="lazy">
+    <figcaption>堆秀山太湖石</figcaption>
+  </figure></div>
+</section>
+
+<section class="two">
+  <div class="panel gate">
+    <h3>替换门槛</h3>
+    <p><strong>同机位看起来退步了，就算帧数更高也不替换，继续打磨小样。</strong> 画质与美感第一：瓦纹、檐下彩画、栏杆层次不能糊；人工终审意见最准，可多轮打磨。</p>
+  </div>
+  <div class="panel">
+    <h3>当前已知遗留（不藏）</h3>
+    <ul class="clean">
+      <li><code>fc_vault</code> 左侧暗红斜坡是 R21 均衡模式（原版）同款几何遗留，尚未修。</li>
+      <li><code>fc_tablet</code> 匾框仍为灰石质感，未做成参考中的白玉金钉。</li>
+      <li>水面为解析着色器（天空/云反射 + 菲涅尔），未做平面反射以控制 HD 4600 开销。</li>
+      <li>合并块较大，部分镜头三角数偏高（如神武门 4.75M、国旗杆 4.84M），GPU 侧需真机确认。</li>
+    </ul>
+  </div>
+</section>
+
+<div class="footer">双城纪 R22 均衡模式（贴图版）测试版 · 北京篇 · 报告生成 2026-12-18 · 模拟只筛方案，最终以上课那台 HD 4600 实测为准。</div>
+</div>
+
+<script>
+const DATA = {"rates":[1,4,5],"rows":[{"rate":1,"balanced":{"tier":"balanced","name":"R21 旧均衡","rate":1,"coldMs":23636,"coldErr":null,"idle":{"frames":288,"avgMs":6.95,"medianMs":6.9,"p95Ms":7,"maxMs":7.1,"fps":143.9},"rotate":{"frames":465,"avgMs":7.05,"medianMs":6.9,"p95Ms":7,"maxMs":48.7,"fps":141.8},"transitions":[{"from":"fc_courtyard","to":"fc_taihe","wallMs":467,"frames":66,"avgMs":6.95,"medianMs":7,"p95Ms":7,"maxMs":7.1,"fps":143.9},{"from":"fc_taihe","to":"fc_eaves","wallMs":467,"frames":66,"avgMs":6.95,"medianMs":7,"p95Ms":7,"maxMs":7.1,"fps":143.9},{"from":"fc_eaves","to":"fc_lattice","wallMs":930,"frames":51,"avgMs":18.12,"medianMs":7,"p95Ms":7,"maxMs":569.8,"fps":55.2}],"info":{"shot":"fc_lattice","calls":148,"tris":1176971,"width":1280,"height":720},"errs":[]},"baked":{"tier":"baked","name":"R22 半贴图均衡","rate":1,"coldMs":7326,"coldErr":null,"idle":{"frames":289,"avgMs":6.95,"medianMs":6.9,"p95Ms":7,"maxMs":7.1,"fps":143.9},"rotate":{"frames":459,"avgMs":6.95,"medianMs":6.9,"p95Ms":7,"maxMs":7.1,"fps":143.9},"transitions":[{"from":"fc_courtyard","to":"fc_taihe","wallMs":265,"frames":37,"avgMs":6.95,"medianMs":6.9,"p95Ms":7,"maxMs":7.1,"fps":143.9},{"from":"fc_taihe","to":"fc_eaves","wallMs":264,"frames":37,"avgMs":6.95,"medianMs":7,"p95Ms":7,"maxMs":7,"fps":143.9},{"from":"fc_eaves","to":"fc_lattice","wallMs":798,"frames":50,"avgMs":15.84,"medianMs":6.9,"p95Ms":7.1,"maxMs":368.2,"fps":63.1}],"info":{"shot":"fc_lattice","pixelRatio":1,"aa":true,"shadow":true,"calls":170,"tris":1983624,"width":1280,"height":720},"errs":[]}},{"rate":4,"balanced":{"tier":"balanced","name":"R21 旧均衡","rate":4,"coldMs":18066,"coldErr":null,"idle":{"frames":280,"avgMs":7.15,"medianMs":7,"p95Ms":7,"maxMs":20.9,"fps":139.9},"rotate":{"frames":270,"avgMs":27.13,"medianMs":27.8,"p95Ms":34.8,"maxMs":48.7,"fps":36.9},"transitions":[{"from":"fc_courtyard","to":"fc_taihe","wallMs":419,"frames":20,"avgMs":19.8,"medianMs":20.9,"p95Ms":34.7,"maxMs":34.7,"fps":50.5},{"from":"fc_taihe","to":"fc_eaves","wallMs":455,"frames":19,"avgMs":22.67,"medianMs":20.8,"p95Ms":48.7,"maxMs":48.7,"fps":44.1},{"from":"fc_eaves","to":"fc_lattice","wallMs":1029,"frames":18,"avgMs":55.97,"medianMs":20.9,"p95Ms":646.3,"maxMs":646.3,"fps":17.9}],"info":{"shot":"fc_lattice","calls":148,"tris":1176971,"width":1280,"height":720},"errs":[]},"baked":{"tier":"baked","name":"R22 半贴图均衡","rate":4,"coldMs":14432,"coldErr":null,"idle":{"frames":287,"avgMs":6.95,"medianMs":6.9,"p95Ms":7,"maxMs":7.1,"fps":143.9},"rotate":{"frames":342,"avgMs":15.54,"medianMs":13.9,"p95Ms":20.9,"maxMs":34.7,"fps":64.3},"transitions":[{"from":"fc_courtyard","to":"fc_taihe","wallMs":410,"frames":27,"avgMs":14.41,"medianMs":13.9,"p95Ms":20.8,"maxMs":20.8,"fps":69.4},{"from":"fc_taihe","to":"fc_eaves","wallMs":455,"frames":25,"avgMs":17.79,"medianMs":14,"p95Ms":20.8,"maxMs":55.5,"fps":56.2},{"from":"fc_eaves","to":"fc_lattice","wallMs":1448,"frames":41,"avgMs":35.42,"medianMs":7,"p95Ms":27.7,"maxMs":1014.4,"fps":28.2}],"info":{"shot":"fc_lattice","pixelRatio":1,"aa":true,"shadow":true,"calls":170,"tris":1983624,"width":1280,"height":720},"errs":[]}},{"rate":5,"balanced":{"tier":"balanced","name":"R21 旧均衡","rate":5,"coldMs":21748,"coldErr":null,"idle":{"frames":272,"avgMs":7.33,"medianMs":6.9,"p95Ms":7.1,"maxMs":34.7,"fps":136.4},"rotate":{"frames":239,"avgMs":35.79,"medianMs":34.8,"p95Ms":41.8,"maxMs":69.5,"fps":27.9},"transitions":[{"from":"fc_courtyard","to":"fc_taihe","wallMs":448,"frames":14,"avgMs":29.29,"medianMs":27.8,"p95Ms":48.7,"maxMs":48.7,"fps":34.1},{"from":"fc_taihe","to":"fc_eaves","wallMs":486,"frames":14,"avgMs":32.26,"medianMs":27.8,"p95Ms":69.5,"maxMs":69.5,"fps":31},{"from":"fc_eaves","to":"fc_lattice","wallMs":1312,"frames":22,"avgMs":59.7,"medianMs":27.7,"p95Ms":41.7,"maxMs":910.3,"fps":16.8}],"info":{"shot":"fc_lattice","calls":148,"tris":1176971,"width":1280,"height":720},"errs":[]},"baked":{"tier":"baked","name":"R22 半贴图均衡","rate":5,"coldMs":17541,"coldErr":null,"idle":{"frames":287,"avgMs":6.97,"medianMs":7,"p95Ms":7,"maxMs":13.8,"fps":143.4},"rotate":{"frames":293,"avgMs":20.85,"medianMs":20.8,"p95Ms":27.8,"maxMs":41.7,"fps":48},"transitions":[{"from":"fc_courtyard","to":"fc_taihe","wallMs":427,"frames":19,"avgMs":20.85,"medianMs":20.8,"p95Ms":41.7,"maxMs":41.7,"fps":48},{"from":"fc_taihe","to":"fc_eaves","wallMs":433,"frames":16,"avgMs":25.62,"medianMs":20.9,"p95Ms":62.5,"maxMs":62.5,"fps":39},{"from":"fc_eaves","to":"fc_lattice","wallMs":1954,"frames":81,"avgMs":24.11,"medianMs":7,"p95Ms":7.1,"maxMs":1285.4,"fps":41.5}],"info":{"shot":"fc_lattice","pixelRatio":1,"aa":true,"shadow":true,"calls":244,"tris":2937834,"width":1280,"height":720},"errs":[]}}]};
+const tabsEl = document.getElementById('tabs');
+const tblEl = document.getElementById('tbl');
+let cur = 5;
+const fmt = (n, d = 1) => Number(n).toFixed(d);
+function render() {
+  tabsEl.innerHTML = DATA.rates.map(r => '<button class="tab ' + (r === cur ? 'on' : '') + '" data-r="' + r + '">' + r + '× <small>' + (r === 5 ? '主看 · 1/5 速度' : r === 1 ? '正常速度' : '加压') + '</small></button>').join('');
+  const row = DATA.rows.find(x => x.rate === cur);
+  const b = row.balanced, k = row.baked;
+  const tr = (t) => t.transitions;
+  const tLastB = tr(b)[2], tLastK = tr(k)[2];
+  const tBWall = tr(b).reduce((a, t) => a + t.wallMs, 0), tKWall = tr(k).reduce((a, t) => a + t.wallMs, 0);
+  const tBMax = Math.max(...tr(b).map(t => t.maxMs)), tKMax = Math.max(...tr(k).map(t => t.maxMs));
+  const rows = [
+    ['冷启动（单独测，噪声大，ms）', fmt(b.coldMs, 0), fmt(k.coldMs, 0), k.coldMs < b.coldMs ? 'good' : 'bad'],
+    ['加载后静止帧率（fps）', fmt(b.idle.fps), fmt(k.idle.fps), ''],
+    ['拖拽旋转 · 平均帧时间（ms）', fmt(b.rotate.avgMs), fmt(k.rotate.avgMs), k.rotate.avgMs < b.rotate.avgMs ? 'good' : 'bad'],
+    ['拖拽旋转 · p95 帧时间（ms）', fmt(b.rotate.p95Ms), fmt(k.rotate.p95Ms), k.rotate.p95Ms < b.rotate.p95Ms ? 'good' : 'bad'],
+    ['拖拽旋转 · 帧率（fps）', fmt(b.rotate.fps), fmt(k.rotate.fps), k.rotate.fps > b.rotate.fps ? 'good' : 'bad'],
+    ['转场 fc_taihe · 平均帧时间（ms）', fmt(tr(b)[0].avgMs), fmt(tr(k)[0].avgMs), tr(k)[0].avgMs < tr(b)[0].avgMs ? 'good' : 'bad'],
+    ['转场 fc_eaves · 平均帧时间（ms）', fmt(tr(b)[1].avgMs), fmt(tr(k)[1].avgMs), tr(k)[1].avgMs < tr(b)[1].avgMs ? 'good' : 'bad'],
+    ['转场 fc_lattice · 平均帧时间（ms）', fmt(tLastB.avgMs), fmt(tLastK.avgMs), tLastK.avgMs < tLastB.avgMs ? 'good' : 'bad'],
+    ['转场 fc_lattice · p95 / 最大（ms）', fmt(tLastB.p95Ms) + ' / ' + fmt(tLastB.maxMs), fmt(tLastK.p95Ms) + ' / ' + fmt(tLastK.maxMs), ''],
+    ['三段转场合计耗时 wall（ms）', fmt(tBWall, 0), fmt(tKWall, 0), tKWall < tBWall ? 'good' : 'bad'],
+    ['转场单帧最大卡顿（ms）', fmt(tBMax), fmt(tKMax), ''],
+    ['终态 fc_lattice · 绘制调用 calls', b.info.calls, k.info.calls, k.info.calls <= b.info.calls ? 'good' : ''],
+    ['终态 fc_lattice · 三角数', (b.info.tris / 1e6).toFixed(2) + 'M', (k.info.tris / 1e6).toFixed(2) + 'M', ''],
+    ['渲染设置', 'DPR ' + (b.info.pixelRatio || 'auto') + ' · AA ' + (b.info.aa ? '开' : '关') + ' · 阴影 ' + (b.info.shadow ? '开' : '关'), 'DPR ' + k.info.pixelRatio + ' · AA ' + (k.info.aa ? '开' : '关') + ' · 阴影 ' + (k.info.shadow ? '开' : '关'), ''],
+  ];
+  tblEl.innerHTML = '<thead><tr><th>指标</th><th>R21 均衡模式（原版）</th><th>R22 均衡模式（贴图版）</th><th>对比</th></tr></thead><tbody>' + rows.map(r =>
+    '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td><td>' + r[2] + '</td><td class="' + r[3] + '">' + (r[3] === 'good' ? '改善' : r[3] === 'bad' ? '退步' : '—') + '</td></tr>').join('') + '</tbody>';
+  tabsEl.querySelectorAll('.tab').forEach(btn => btn.onclick = () => { cur = Number(btn.dataset.r); render(); });
+}
+render();
+document.querySelectorAll('.compare').forEach(fig => {
+  const wrap = fig.querySelector('.cmp-wrap');
+  const input = fig.querySelector('input');
+  const set = v => { wrap.style.setProperty('--pos', v + '%'); };
+  input.addEventListener('input', () => set(input.value));
+  set(input.value);
+});
+</script>
+</body>
+</html>

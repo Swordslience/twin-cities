@@ -1,0 +1,407 @@
+[
+  {
+    "tier": "balanced",
+    "name": "R21 旧均衡",
+    "rate": 1,
+    "coldMs": 23636,
+    "coldErr": null,
+    "idle": {
+      "frames": 288,
+      "avgMs": 6.95,
+      "medianMs": 6.9,
+      "p95Ms": 7,
+      "maxMs": 7.1,
+      "fps": 143.9
+    },
+    "rotate": {
+      "frames": 465,
+      "avgMs": 7.05,
+      "medianMs": 6.9,
+      "p95Ms": 7,
+      "maxMs": 48.7,
+      "fps": 141.8
+    },
+    "transitions": [
+      {
+        "from": "fc_courtyard",
+        "to": "fc_taihe",
+        "wallMs": 467,
+        "frames": 66,
+        "avgMs": 6.95,
+        "medianMs": 7,
+        "p95Ms": 7,
+        "maxMs": 7.1,
+        "fps": 143.9
+      },
+      {
+        "from": "fc_taihe",
+        "to": "fc_eaves",
+        "wallMs": 467,
+        "frames": 66,
+        "avgMs": 6.95,
+        "medianMs": 7,
+        "p95Ms": 7,
+        "maxMs": 7.1,
+        "fps": 143.9
+      },
+      {
+        "from": "fc_eaves",
+        "to": "fc_lattice",
+        "wallMs": 930,
+        "frames": 51,
+        "avgMs": 18.12,
+        "medianMs": 7,
+        "p95Ms": 7,
+        "maxMs": 569.8,
+        "fps": 55.2
+      }
+    ],
+    "info": {
+      "shot": "fc_lattice",
+      "calls": 148,
+      "tris": 1176971,
+      "width": 1280,
+      "height": 720
+    },
+    "errs": []
+  },
+  {
+    "tier": "balanced",
+    "name": "R21 旧均衡",
+    "rate": 4,
+    "coldMs": 18066,
+    "coldErr": null,
+    "idle": {
+      "frames": 280,
+      "avgMs": 7.15,
+      "medianMs": 7,
+      "p95Ms": 7,
+      "maxMs": 20.9,
+      "fps": 139.9
+    },
+    "rotate": {
+      "frames": 270,
+      "avgMs": 27.13,
+      "medianMs": 27.8,
+      "p95Ms": 34.8,
+      "maxMs": 48.7,
+      "fps": 36.9
+    },
+    "transitions": [
+      {
+        "from": "fc_courtyard",
+        "to": "fc_taihe",
+        "wallMs": 419,
+        "frames": 20,
+        "avgMs": 19.8,
+        "medianMs": 20.9,
+        "p95Ms": 34.7,
+        "maxMs": 34.7,
+        "fps": 50.5
+      },
+      {
+        "from": "fc_taihe",
+        "to": "fc_eaves",
+        "wallMs": 455,
+        "frames": 19,
+        "avgMs": 22.67,
+        "medianMs": 20.8,
+        "p95Ms": 48.7,
+        "maxMs": 48.7,
+        "fps": 44.1
+      },
+      {
+        "from": "fc_eaves",
+        "to": "fc_lattice",
+        "wallMs": 1029,
+        "frames": 18,
+        "avgMs": 55.97,
+        "medianMs": 20.9,
+        "p95Ms": 646.3,
+        "maxMs": 646.3,
+        "fps": 17.9
+      }
+    ],
+    "info": {
+      "shot": "fc_lattice",
+      "calls": 148,
+      "tris": 1176971,
+      "width": 1280,
+      "height": 720
+    },
+    "errs": []
+  },
+  {
+    "tier": "balanced",
+    "name": "R21 旧均衡",
+    "rate": 5,
+    "coldMs": 21748,
+    "coldErr": null,
+    "idle": {
+      "frames": 272,
+      "avgMs": 7.33,
+      "medianMs": 6.9,
+      "p95Ms": 7.1,
+      "maxMs": 34.7,
+      "fps": 136.4
+    },
+    "rotate": {
+      "frames": 239,
+      "avgMs": 35.79,
+      "medianMs": 34.8,
+      "p95Ms": 41.8,
+      "maxMs": 69.5,
+      "fps": 27.9
+    },
+    "transitions": [
+      {
+        "from": "fc_courtyard",
+        "to": "fc_taihe",
+        "wallMs": 448,
+        "frames": 14,
+        "avgMs": 29.29,
+        "medianMs": 27.8,
+        "p95Ms": 48.7,
+        "maxMs": 48.7,
+        "fps": 34.1
+      },
+      {
+        "from": "fc_taihe",
+        "to": "fc_eaves",
+        "wallMs": 486,
+        "frames": 14,
+        "avgMs": 32.26,
+        "medianMs": 27.8,
+        "p95Ms": 69.5,
+        "maxMs": 69.5,
+        "fps": 31
+      },
+      {
+        "from": "fc_eaves",
+        "to": "fc_lattice",
+        "wallMs": 1312,
+        "frames": 22,
+        "avgMs": 59.7,
+        "medianMs": 27.7,
+        "p95Ms": 41.7,
+        "maxMs": 910.3,
+        "fps": 16.8
+      }
+    ],
+    "info": {
+      "shot": "fc_lattice",
+      "calls": 148,
+      "tris": 1176971,
+      "width": 1280,
+      "height": 720
+    },
+    "errs": []
+  },
+  {
+    "tier": "baked",
+    "name": "R22 半贴图均衡",
+    "rate": 1,
+    "coldMs": 7326,
+    "coldErr": null,
+    "idle": {
+      "frames": 289,
+      "avgMs": 6.95,
+      "medianMs": 6.9,
+      "p95Ms": 7,
+      "maxMs": 7.1,
+      "fps": 143.9
+    },
+    "rotate": {
+      "frames": 459,
+      "avgMs": 6.95,
+      "medianMs": 6.9,
+      "p95Ms": 7,
+      "maxMs": 7.1,
+      "fps": 143.9
+    },
+    "transitions": [
+      {
+        "from": "fc_courtyard",
+        "to": "fc_taihe",
+        "wallMs": 265,
+        "frames": 37,
+        "avgMs": 6.95,
+        "medianMs": 6.9,
+        "p95Ms": 7,
+        "maxMs": 7.1,
+        "fps": 143.9
+      },
+      {
+        "from": "fc_taihe",
+        "to": "fc_eaves",
+        "wallMs": 264,
+        "frames": 37,
+        "avgMs": 6.95,
+        "medianMs": 7,
+        "p95Ms": 7,
+        "maxMs": 7,
+        "fps": 143.9
+      },
+      {
+        "from": "fc_eaves",
+        "to": "fc_lattice",
+        "wallMs": 798,
+        "frames": 50,
+        "avgMs": 15.84,
+        "medianMs": 6.9,
+        "p95Ms": 7.1,
+        "maxMs": 368.2,
+        "fps": 63.1
+      }
+    ],
+    "info": {
+      "shot": "fc_lattice",
+      "pixelRatio": 1,
+      "aa": true,
+      "shadow": true,
+      "calls": 170,
+      "tris": 1983624,
+      "width": 1280,
+      "height": 720
+    },
+    "errs": []
+  },
+  {
+    "tier": "baked",
+    "name": "R22 半贴图均衡",
+    "rate": 4,
+    "coldMs": 14432,
+    "coldErr": null,
+    "idle": {
+      "frames": 287,
+      "avgMs": 6.95,
+      "medianMs": 6.9,
+      "p95Ms": 7,
+      "maxMs": 7.1,
+      "fps": 143.9
+    },
+    "rotate": {
+      "frames": 342,
+      "avgMs": 15.54,
+      "medianMs": 13.9,
+      "p95Ms": 20.9,
+      "maxMs": 34.7,
+      "fps": 64.3
+    },
+    "transitions": [
+      {
+        "from": "fc_courtyard",
+        "to": "fc_taihe",
+        "wallMs": 410,
+        "frames": 27,
+        "avgMs": 14.41,
+        "medianMs": 13.9,
+        "p95Ms": 20.8,
+        "maxMs": 20.8,
+        "fps": 69.4
+      },
+      {
+        "from": "fc_taihe",
+        "to": "fc_eaves",
+        "wallMs": 455,
+        "frames": 25,
+        "avgMs": 17.79,
+        "medianMs": 14,
+        "p95Ms": 20.8,
+        "maxMs": 55.5,
+        "fps": 56.2
+      },
+      {
+        "from": "fc_eaves",
+        "to": "fc_lattice",
+        "wallMs": 1448,
+        "frames": 41,
+        "avgMs": 35.42,
+        "medianMs": 7,
+        "p95Ms": 27.7,
+        "maxMs": 1014.4,
+        "fps": 28.2
+      }
+    ],
+    "info": {
+      "shot": "fc_lattice",
+      "pixelRatio": 1,
+      "aa": true,
+      "shadow": true,
+      "calls": 170,
+      "tris": 1983624,
+      "width": 1280,
+      "height": 720
+    },
+    "errs": []
+  },
+  {
+    "tier": "baked",
+    "name": "R22 半贴图均衡",
+    "rate": 5,
+    "coldMs": 17541,
+    "coldErr": null,
+    "idle": {
+      "frames": 287,
+      "avgMs": 6.97,
+      "medianMs": 7,
+      "p95Ms": 7,
+      "maxMs": 13.8,
+      "fps": 143.4
+    },
+    "rotate": {
+      "frames": 293,
+      "avgMs": 20.85,
+      "medianMs": 20.8,
+      "p95Ms": 27.8,
+      "maxMs": 41.7,
+      "fps": 48
+    },
+    "transitions": [
+      {
+        "from": "fc_courtyard",
+        "to": "fc_taihe",
+        "wallMs": 427,
+        "frames": 19,
+        "avgMs": 20.85,
+        "medianMs": 20.8,
+        "p95Ms": 41.7,
+        "maxMs": 41.7,
+        "fps": 48
+      },
+      {
+        "from": "fc_taihe",
+        "to": "fc_eaves",
+        "wallMs": 433,
+        "frames": 16,
+        "avgMs": 25.62,
+        "medianMs": 20.9,
+        "p95Ms": 62.5,
+        "maxMs": 62.5,
+        "fps": 39
+      },
+      {
+        "from": "fc_eaves",
+        "to": "fc_lattice",
+        "wallMs": 1954,
+        "frames": 81,
+        "avgMs": 24.11,
+        "medianMs": 7,
+        "p95Ms": 7.1,
+        "maxMs": 1285.4,
+        "fps": 41.5
+      }
+    ],
+    "info": {
+      "shot": "fc_lattice",
+      "pixelRatio": 1,
+      "aa": true,
+      "shadow": true,
+      "calls": 244,
+      "tris": 2937834,
+      "width": 1280,
+      "height": 720
+    },
+    "errs": []
+  }
+]
