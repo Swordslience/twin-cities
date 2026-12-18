@@ -16,7 +16,7 @@
  let timer,pulseAt=0,failed=false,ready=false;
  const liveAbort=new Set();
  function abortLive(){for(const c of liveAbort)try{c.abort()}catch{}liveAbort.clear()}
- const PULSE=300000;
+ const PULSE=900000;
  function pulse(){
    clearTimeout(timer);
    if(!failed&&!ready){pulseAt=Date.now();timer=setTimeout(()=>{
@@ -97,9 +97,9 @@
     }catch(e){
      clearTimeout(stallTimer);liveAbort.delete(ctrl);
      if(failed)throw Error('已停止');
-     if(n>=3)throw Error('网络中断或超时（已重试 4 次） · '+path);
-     onBytes&&onBytes(0);
-     await new Promise(r=>setTimeout(r,900*(n+1)))
+     if(n>=7)throw Error('网络中断或超时（已重试 8 次） · '+path);
+     onBytes&&onBytes(0);pulse();
+     await new Promise(r=>setTimeout(r,Math.min(900*(n+1),6000)))
     }
    }
   })()

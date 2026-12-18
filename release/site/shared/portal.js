@@ -128,7 +128,7 @@ async function download(p,c,signal,onBytes){
   if(p==='book.js'?new TextDecoder().decode(buf)!=='self.BOOK='+JSON.stringify(BOOK)+';':digest!==hash(p))throw Error('文件校验失败 '+p);
   const type=p.endsWith('.js')?'text/javascript':p.endsWith('.css')?'text/css':p.endsWith('.webp')?'image/webp':'text/html';
   await c.put(key(p),new Response(buf,{headers:{'Content-Type':type+'; charset=utf-8'}}));return
- }catch(e){onBytes&&onBytes(0);if(signal.aborted)throw Error('已停止');if(e.name==='QuotaExceededError'||n>=4)throw Error(e.name==='QuotaExceededError'?e.message:'网络中断或超时 · '+p);await new Promise(r=>setTimeout(r,800*(n+1)))}
+ }catch(e){onBytes&&onBytes(0);if(signal.aborted)throw Error('已停止');if(e.name==='QuotaExceededError'||n>=7)throw Error(e.name==='QuotaExceededError'?e.message:'网络中断或超时 · '+p);await new Promise(r=>setTimeout(r,Math.min(800*(n+1),5000)))}
  finally{clearTimeout(stall);signal.removeEventListener('abort',abort)}
  }
 }
