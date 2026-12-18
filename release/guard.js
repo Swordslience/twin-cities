@@ -13,12 +13,17 @@
  }
  const link=document.createElement('a');
  link.className='reading';link.textContent='先看图览　↗';link.href=atlas;overlay.append(link);
- let timer,failed=false,ready=false;
+ let timer,pulseAt=0,failed=false,ready=false;
  const liveAbort=new Set();
  function abortLive(){for(const c of liveAbort)try{c.abort()}catch{}liveAbort.clear()}
+ const PULSE=300000;
  function pulse(){
    clearTimeout(timer);
-   if(!failed&&!ready)timer=setTimeout(()=>fail(Error('载入长时间无响应，请检查网络或离线包是否完整')),180000);
+   if(!failed&&!ready){pulseAt=Date.now();timer=setTimeout(()=>{
+     // 后台标签/息屏时定时器会被大幅节流：回到前台后先重新计时，不把“被暂停”当成无响应。
+     if(Date.now()-pulseAt-PULSE>12000||document.visibilityState==='hidden'){pulse();return}
+     fail(Error('载入长时间无响应，请检查网络或离线包是否完整'))
+   },PULSE)}
  }
  const observer=new MutationObserver(pulse);
  observer.observe($('loading-status'),{subtree:true,childList:true,characterData:true});
@@ -61,15 +66,21 @@
    document.head.appendChild(t)
   })
  }
- // 分包流式读取：只要还在持续收到字节就不超时；只有连续 18 秒没有新数据才中断并重试。
+ // 分包流式读取：只要还在持续收到字节就不超时；只有连续 45 秒没有新数据才中断并重试（最多 3 次）。
  // 每次尝试都从 0 字节重下（Cloudflare Pages 不支持断点续传），进度会回到该分包的起点。
- function fetchPart(path,onBytes,stall=18000){
+ // 定时器被主线程长任务（模型解析/贴图解码）或后台标签节流拖晚时不算网络卡死，重新计时。
+ function fetchPart(path,onBytes,stall=45000){
   return (async()=>{
    for(let n=0;;n++){
     if(failed)throw Error('已停止');
     const ctrl=new AbortController();liveAbort.add(ctrl);
-    let stallTimer,got=0;const bufs=[];
-    const arm=()=>{clearTimeout(stallTimer);stallTimer=setTimeout(()=>{try{ctrl.abort()}catch{}},stall)};
+    let stallTimer,armedAt=0,got=0;const bufs=[];
+    const arm=()=>{clearTimeout(stallTimer);armedAt=Date.now();stallTimer=setTimeout(onStall,stall)};
+    const onStall=()=>{
+     const now=Date.now();
+     if(document.visibilityState==='hidden'||now-armedAt>stall+5000){arm();return}
+     try{ctrl.abort()}catch{}
+    };
     try{
      arm();
      const resp=await fetch('../'+path,{signal:ctrl.signal});
@@ -86,9 +97,9 @@
     }catch(e){
      clearTimeout(stallTimer);liveAbort.delete(ctrl);
      if(failed)throw Error('已停止');
-     if(n>=2)throw Error('网络中断或超时 · '+path);
+     if(n>=2)throw Error('网络中断或超时（已重试 3 次） · '+path);
      onBytes&&onBytes(0);
-     await new Promise(r=>setTimeout(r,700*(n+1)))
+     await new Promise(r=>setTimeout(r,900*(n+1)))
     }
    }
   })()

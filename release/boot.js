@@ -115,7 +115,7 @@ if(typeof window.DecompressionStream!=='function'){
 const init=q.get('shot');
 $('loading-overlay').style.backgroundImage="linear-gradient(#07191895,#061915cc),url('../atlas/view/"+poster+".webp')";
 const readLink=TCGuard.link;readLink.href='../atlas/index.html?city='+city+'&shot='+poster+'&quality='+quality;
-const parts=new Map(),blobs=new Map(),pending=new Map(),limit=4;
+const parts=new Map(),blobs=new Map(),pending=new Map(),limit=mobile?3:4;
 let jobs=0,received=0,dead=false,paintTimer=0;const queue=[],live=new Map(),isFile=location.protocol==='file:';
 const stopped=()=>dead||TCGuard.failed;
 function enqueue(work){return new Promise((ok,no)=>{if(stopped()){no(Error('已停止'));return}queue.push({work,ok,no});pump()})}
@@ -132,7 +132,14 @@ const script=TCGuard.load;
 // file:// offline packages keep using plain script tags, which work without fetch().
 async function chunkPart(path,size,lk){
  if(isFile){await script(path);return}
- await TCGuard.fetchCode(path,got=>{live.set(lk,Math.min(got,size));queuePaint()})
+ try{await TCGuard.fetchCode(path,got=>{live.set(lk,Math.min(got,size));queuePaint()})}
+ catch(e){
+  if(stopped())throw e;
+  // 流式通道连续多次中断时，换浏览器原生 <script> 通道（不同请求栈，且不占 JS 内存缓冲）最后再试一次。
+  live.delete(lk);
+  $('loading-status').textContent=(bj?'北京中轴':'古罗马')+' · 线路不稳，切换备用通道重试…';
+  try{await script(path,240000)}catch(_){throw Error('网络中断或超时 · '+path)}
+ }
 }
 async function chunks(id){
  const {parts:spec,gzip,bytes}=TC_INDEX.map[id];
@@ -140,10 +147,9 @@ async function chunks(id){
  try{
   for(let i=0;i<spec.length;i++){
    const path=spec[i][0],size=spec[i][1],lk=id+'|'+i;
-   for(let retry=0;;retry++){
-    try{await enqueue(()=>chunkPart(path,size,lk));live.delete(lk);if(!pieces[i])throw Error('空资源 '+path);break}
-    catch(err){live.delete(lk);if(stopped())throw Error('已停止');if(retry>=1)throw err;queuePaint();await delay(900)}
-   }
+   try{await enqueue(()=>chunkPart(path,size,lk))}
+   catch(err){live.delete(lk);if(stopped())throw Error('已停止');queuePaint();throw err}
+   live.delete(lk);if(!pieces[i])throw Error('空资源 '+path);
    received+=size;paintStatus();
   }
   let blob=new Blob(pieces);pieces.length=0;

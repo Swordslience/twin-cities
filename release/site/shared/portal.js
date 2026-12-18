@@ -109,8 +109,9 @@ async function download(p,c,signal,onBytes){
  for(let n=0;;n++){
  if(signal.aborted)throw Error('已停止');
  const ctrl=new AbortController(),abort=()=>ctrl.abort();signal.addEventListener('abort',abort,{once:true});
- // 18 秒收不到任何字节才算卡住：中断重试；只要字节在流动就不会被总时长掐断。
- let stall=0;const arm=()=>{clearTimeout(stall);stall=setTimeout(abort,18000)};
+ // 45 秒收不到任何字节才算卡住：中断重试；只要字节在流动就不会被总时长掐断。
+ let stall=0,armedAt=0;const arm=()=>{clearTimeout(stall);armedAt=Date.now();stall=setTimeout(onStall,45000)};
+ const onStall=()=>{const now=Date.now();if(document.visibilityState==='hidden'||now-armedAt>50000){arm();return}abort()};
  try{
   arm();
   const resp=await fetch(root+p,{cache:'reload',signal:ctrl.signal});
@@ -127,7 +128,7 @@ async function download(p,c,signal,onBytes){
   if(p==='book.js'?new TextDecoder().decode(buf)!=='self.BOOK='+JSON.stringify(BOOK)+';':digest!==hash(p))throw Error('文件校验失败 '+p);
   const type=p.endsWith('.js')?'text/javascript':p.endsWith('.css')?'text/css':p.endsWith('.webp')?'image/webp':'text/html';
   await c.put(key(p),new Response(buf,{headers:{'Content-Type':type+'; charset=utf-8'}}));return
- }catch(e){onBytes&&onBytes(0);if(signal.aborted)throw Error('已停止');if(e.name==='QuotaExceededError'||n>=2)throw Error(e.name==='QuotaExceededError'?e.message:'网络中断或超时 · '+p);await new Promise(r=>setTimeout(r,600*(n+1)))}
+ }catch(e){onBytes&&onBytes(0);if(signal.aborted)throw Error('已停止');if(e.name==='QuotaExceededError'||n>=4)throw Error(e.name==='QuotaExceededError'?e.message:'网络中断或超时 · '+p);await new Promise(r=>setTimeout(r,800*(n+1)))}
  finally{clearTimeout(stall);signal.removeEventListener('abort',abort)}
  }
 }
