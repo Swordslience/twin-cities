@@ -45,7 +45,7 @@ const renderer = new THREE.WebGLRenderer({
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
-renderer.shadowMap.enabled = !TC.mobile&&(HIGH || IS_BAKED || (!IS_FAST&&!TC.weak));
+renderer.shadowMap.enabled = !new URLSearchParams(location.search).has('noshadow') && !TC.mobile&&(HIGH || IS_BAKED || (!IS_FAST&&!TC.weak));
 renderer.shadowMap.type = IS_BAKED ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;
 
 const scene = new THREE.Scene();
@@ -58,13 +58,14 @@ controls.minDistance = 1.6;
 controls.maxDistance = 3250;
 
 let composer, occlusion;
+const __dbgPost = new URLSearchParams(location.search);
 // 桌面端（含均衡档）保留完整后处理链；手机端不走离屏浮点多重采样 + Bloom，
 // 这也是 R21 手机端的渲染路径，可避免 iOS Safari 因显存/离屏渲染崩溃重载。
-if (!TC.mobile && renderer.extensions.has("EXT_color_buffer_float")) {
+if (!TC.mobile && !__dbgPost.has('nopost') && renderer.extensions.has("EXT_color_buffer_float")) {
   const high = QUALITY_TIER === 'ultra';
   const target = new THREE.WebGLRenderTarget(1, 1, {
     type: renderer.extensions.has('EXT_color_buffer_float') ? THREE.HalfFloatType : THREE.UnsignedByteType,
-    samples: Math.min(renderer.capabilities.maxSamples, high ? 4 : 2),
+    samples: __dbgPost.has('nomsaa') ? 0 : Math.min(renderer.capabilities.maxSamples, high ? 4 : 2),
   });
   composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
@@ -81,7 +82,7 @@ if (!TC.mobile && renderer.extensions.has("EXT_color_buffer_float")) {
     };
     composer.addPass(occlusion);
   }
-  composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), high ? 0.15 : 0.10, 0.45, 1.65));
+  if (!__dbgPost.has('nobloom')) composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), high ? 0.15 : 0.10, 0.45, 1.65));
   composer.addPass(new OutputPass());
 }
 
@@ -350,7 +351,7 @@ function cullCells(now){
  if(!TC.motion&&now-past<75&&!interactive&&now>dirtyUntil)return;past=now;
  camera.updateMatrixWorld();proj.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
  clipper.setFromProjectionMatrix(proj);
- if(!IS_FAST)return;
+ if(!IS_FAST && !IS_BAKED)return;
  for(const o of batchList){
   const g=o.geometry;if(!o.visible||!g.index||g.index.count<16500)continue;
   const cells=planCells(g);if(!cells?.length)continue;
@@ -421,8 +422,80 @@ function instantiateGrove(root) {
   grove(root,trees);updateWillows=createWillows(root,trees,matBank,IS_FAST);
 }
 
+// R27 P1 无损合批（仅 baked）：同一 GLB 内材质/属性完全一致、且不带交互元数据的静态网格合并为一次绘制。
+// 顶点坐标原样烘入 root 空间，三角面与材质实例不变；跳过树、地表开洞、TileRibs、天一门走兽与远景层。
+function mergeStaticRoot(root, bank) {
+  if (QUALITY_TIER !== 'baked') return;
+  root.updateMatrixWorld(true);
+  const bindingByMesh = new Map();
+  for (const b of bank.detailBindings || []) bindingByMesh.set(b.mesh, b);
+  const groups = new Map();
+  root.traverse(o => {
+    if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || o.children.length) return;
+    if (!o.visible || o.matrixWorld.determinant() < 0) return;
+    for (let p = o, steps = 0; p && p !== root && steps < 64; p = p.parent, steps++) {
+      if (!p.visible || /^(Distant_Beijing|socket_|Guardian_[we]$|memorial-|stoneguardian|SQ_Memorial_Group_Placeholders)/.test(p.name || '')) return;
+    }
+    const ud = o.userData || {}; if (ud.palaceProps || ud.palaceJoinery || ud.gateLeaves || ud.placements) return;
+    if (/^(Tianyi_Xiezhi|R16D_Tianyi|merged:|Wind • )/.test(o.name || '')) return;
+    const g = o.geometry; if (!g || !g.index || g.groups?.length) return;
+    if (g.morphAttributes && Object.keys(g.morphAttributes).length) return;
+    const dr = g.drawRange; if (dr && (dr.start !== 0 || (dr.count !== Infinity && dr.count < g.index.count))) return;
+    const attrs = g.attributes; const keys = Object.keys(attrs).sort();
+    if (!keys.includes('position')) return;
+    for (const k of keys) { const a = attrs[k]; if (!a || !a.array || !a.itemSize || a.isInterleavedBufferAttribute || a.usage === THREE.DynamicDrawUsage) return; }
+    const binding = bindingByMesh.get(o);
+    const baseMat = binding ? binding.base : o.material;
+    const detailMat = binding ? binding.detail : null;
+    if (!baseMat || Array.isArray(baseMat) || baseMat.isShaderMaterial || baseMat.name === 'mat_bj_tile_ribs') return;
+    const sig = keys.map(k => { const a = attrs[k]; return k + ':' + a.itemSize + ':' + (a.normalized ? 1 : 0) + ':' + a.array.constructor.name; }).join(',');
+    const key = [baseMat.uuid, detailMat ? detailMat.uuid : '-', sig, o.castShadow ? 1 : 0, o.receiveShadow ? 1 : 0, o.renderOrder | 0, o.layers.mask].join('|');
+    let arr = groups.get(key); if (!arr) { arr = []; groups.set(key, arr); } arr.push(o);
+  });
+  let mergedCount = 0, removed = 0;
+  for (const arr of groups.values()) {
+    if (arr.length < 2) continue;
+    const first = arr[0], g0 = first.geometry, keys = Object.keys(g0.attributes).sort();
+    let totalV = 0, totalI = 0;
+    for (const o of arr) { totalV += o.geometry.attributes.position.count; totalI += o.geometry.index.count; }
+    const outAttrs = {};
+    for (const k of keys) {
+      const a0 = g0.attributes[k];
+      outAttrs[k] = { arr: new a0.array.constructor(totalV * a0.itemSize), itemSize: a0.itemSize, normalized: a0.normalized, offset: 0 };
+    }
+    const outIndex = new Uint32Array(totalI);
+    let vOff = 0, iOff = 0;
+    for (const o of arr) {
+      const cg = o.geometry.clone(); cg.applyMatrix4(o.matrixWorld);
+      const idx = cg.index, posCount = cg.attributes.position.count;
+      for (const k of keys) { const a = cg.attributes[k], rec = outAttrs[k]; rec.arr.set(a.array, rec.offset); rec.offset += a.array.length; }
+      const ia = idx.array; for (let i = 0; i < ia.length; i++) outIndex[iOff + i] = ia[i] + vOff;
+      vOff += posCount; iOff += ia.length;
+      cg.dispose();
+    }
+    const mg = new THREE.BufferGeometry();
+    for (const k of keys) { const r = outAttrs[k]; mg.setAttribute(k, new THREE.BufferAttribute(r.arr, r.itemSize, r.normalized)); }
+    mg.setIndex(new THREE.BufferAttribute(outIndex, 1));
+    mg.computeBoundingBox(); mg.computeBoundingSphere();
+    const binding = bindingByMesh.get(first);
+    const baseMat = binding ? binding.base : first.material;
+    const detailMat = binding ? binding.detail : null;
+    const merged = new THREE.Mesh(mg, baseMat);
+    merged.name = 'merged:' + (baseMat.name || baseMat.type) + ':' + arr.length;
+    merged.castShadow = first.castShadow; merged.receiveShadow = first.receiveShadow;
+    merged.renderOrder = first.renderOrder; merged.layers.mask = first.layers.mask;
+    merged.matrixAutoUpdate = false;
+    for (const o of arr) { o.removeFromParent(); removed++; }
+    root.add(merged);
+    if (detailMat) bank.bindPalaceFinish(merged, detailMat);
+    mergedCount++;
+  }
+  return { mergedCount, removed };
+}
+
 let loadedCount = 0;
 let modelLoadFailed = false;
+const palaceRoots = [];
 const texturesReady = matBank.ready.then(() => true, error => {
   modelLoadFailed = true;
   if (loadStatusEl) loadStatusEl.textContent = '贴图加载失败，请刷新重试。' + error.message;
@@ -433,6 +506,7 @@ MODEL_SPECS.forEach((spec) => {
     `assets/models_opt/${spec.file}`,
     (gltf) => {
       const root = gltf.scene;
+      if (spec.group === bjGroup) root.userData.__file = spec.file;
       const affordableShadow = spec.group === bjGroup && spec.file !== 'fc_trees.glb';
       matBank.applyToObject(root, spec.cast && (!IS_FAST || affordableShadow), spec.recv);
       if (spec.group === bjGroup) { palaceCraft.register(root); fineAssets.register(root); mountHardware(root,matBank);root.traverse(o=>{
@@ -465,7 +539,9 @@ MODEL_SPECS.forEach((spec) => {
         insulaFacadeObj = root;
         insulaFacadeObj.visible = !isCutawayActive;
       }
+      if (IS_BAKED && spec.group === bjGroup && ['fc_walls_wumen.glb', 'fc_outer_court.glb', 'fc_inner_jingshan.glb', 'fc_south_zuzhe.glb'].includes(spec.file)) mergeStaticRoot(root, matBank);
       spec.group.add(root);
+      if (spec.group === bjGroup) palaceRoots.push(root);
       if(spec.file==="fc_base_moat.glb" && squareContext?.visible) squareContext.userData.setAprons(true);
       loadedCount++;
       if (modelLoadFailed) return;
@@ -475,6 +551,40 @@ MODEL_SPECS.forEach((spec) => {
       if (loadedCount === MODEL_SPECS.length) {
         Promise.all([texturesReady, fineAssets.start(),skyEnv.daylightReady]).then(async ([ok]) => {
           if(ok){if(BJ&&!(TC.mobile&&!IS_FAST))await squareContext.userData.ready;
+          if(IS_BAKED&&BJ&&squareContext)mergeStaticRoot(squareContext,matBank);
+          // R27 P0：把全部特写/近景陈设 LOD 在加载遮罩内预取，并预热 palaceDetail 开的材质分支与全部贴图：
+          // 首帧揭示后不再有任何后台解析占用主线程，首次从全景飞入宫城也不会现场上传贴图/编译着色器。
+          if(IS_BAKED&&BJ&&!TC.mobile){try{
+            await fineAssets.prefetch?.();
+            const __warmTex = new Set();
+            const __warmUpload = () => scene.traverse(o => {
+              if(!o.isMesh) return;
+              for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
+                if(!m) continue;
+                for (const k of ['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap','alphaMap','bumpMap','specularMap','lightMap']){
+                  const t = m[k];
+                  if(t && t.isTexture && !__warmTex.has(t)){ __warmTex.add(t); try{renderer.initTexture(t)}catch(_){} }
+                }
+              }
+            });
+            matBank.setPalaceDetail(true);
+            fineAssets.update(camera,currentMode,canvas.height,false,true);
+            __warmUpload();
+            renderer.compile(scene,camera);
+            // 用全景机位强制显示全部琉璃瓦棱网格并离屏绘制一帧，提前上传它们的顶点/索引缓冲；
+            // 否则首次进入宫城近景才第一次绘制这些高面数网格，GL 线程会上传 200–300ms。
+            const __sv={p:camera.position.clone(),q:camera.quaternion.clone(),t:controls.target.clone()};
+            try{
+              camera.position.set(0,620,1450); controls.target.set(0,10,120); camera.lookAt(controls.target); camera.updateMatrixWorld();
+              matBank.updateTileRows(camera.position, canvas.height*1000, true);
+              if(composer) composer.render(); else renderer.render(scene,camera);
+            }catch(_){}
+            camera.position.copy(__sv.p); camera.quaternion.copy(__sv.q); controls.target.copy(__sv.t); camera.updateMatrixWorld();
+            matBank.setPalaceDetail(false);
+            fineAssets.update(camera,currentMode,canvas.height,false,false);
+            __warmUpload();
+            renderer.compile(scene,camera);
+          }catch(_){}}
           // Avoid retaining decoder scratch heaps during shader compilation and texture upload.
           // The parsed models, original texture dimensions and all cache entries stay intact.
           if(BJ&&!IS_FAST){
@@ -1136,6 +1246,25 @@ updateAudioBtn();
 
 window.__TWIN_CITIES__ = {
   fineStatus: fineAssets.status,
+  warmFine: () => {
+    if (!renderer) return;
+    const seen = new Set();
+    scene.traverse(o => {
+      if (!o.isMesh) return;
+      for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
+        if (!m) continue;
+        for (const k of ['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap','alphaMap','bumpMap','specularMap','lightMap']) {
+          const t = m[k];
+          if (t && t.isTexture && !seen.has(t)) { seen.add(t); try { renderer.initTexture(t); } catch (_) {} }
+        }
+      }
+    });
+    try { renderer.compile(scene, camera); } catch (_) {}
+    TC.markShadowDirty?.(); TC.wake?.(640);
+  },
+  __setOcc: v => { __occForce = v; wake(1500); },
+  __sqVis: (name, v) => { const c = squareContext?.getObjectByName(name); if (c) { c.visible = v; wake(1500); } },
+  __sqList: () => squareContext ? squareContext.children.map(c => c.name) : [],
   switchMode: (m) => switchWorldMode(m, null, false, false),
   selectShot: (id, instant = false) => selectShot(id, false, instant),
   setCam: (pos, target) => flyTo(pos, target, 0.0, true),
@@ -1149,10 +1278,105 @@ window.__TWIN_CITIES__ = {
   tier: QUALITY_TIER,
   baked: IS_BAKED,
   markShadowDirty: ()=>{TC.shadowDirty=true;wake(240)},
+  prof: ()=>{const out={};for(const k in __pf){const p=__pf[k];out[k]={n:p.n,avg:+(p.sum/p.n).toFixed(2),max:+p.max.toFixed(1)}}return out},
+  profReset: ()=>{for(const k in __pf)delete __pf[k]},
+  drawStats: (top = 20) => {
+    const rows = __lastDraws;
+    const agg = new Map(); let total = 0, calls = 0;
+    for (const r of rows) { total += r.tris; calls++; agg.set(r.name + '|' + r.mat, (agg.get(r.name + '|' + r.mat) || 0) + r.tris); }
+    const byRoot = {};
+    for (const r of rows) { const k = r.root || '?'; const v = byRoot[k] || (byRoot[k] = { root: k, calls: 0, tris: 0 }); v.calls++; v.tris += r.tris; }
+    return { calls, tris: total, top: [...agg.entries()].map(([k, tris]) => ({ key: k, tris })).sort((a, b) => b.tris - a.tris).slice(0, top), byRoot: Object.values(byRoot).sort((a, b) => b.tris - a.tris).slice(0, top) };
+  },
+  sceneStats: (top = 25) => {
+    scene.updateMatrixWorld();camera.updateMatrixWorld();
+    const f=new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    const rows=[];
+    scene.traverse(o=>{
+      if(!o.isMesh && !o.isPoints && !o.isLine) return;
+      let p=o;while(p&&p.visible!==false)p=p.parent;if(p)return;
+      const g=o.geometry;if(!g||!g.attributes||!g.attributes.position)return;
+      const per=(g.index?g.index.count:g.attributes.position.count)/3;
+      const count=o.isInstancedMesh?o.count:1;
+      if(!count)return;
+      let root=o;while(root.parent&&root.parent!==bjGroup&&root.parent!==scene&&root.parent!==squareContext)root=root.parent;
+      let bs=g.boundingSphere;if(!bs){g.computeBoundingSphere();bs=g.boundingSphere}
+      let inv=false;
+      if(bs){const s=bs.clone();if(o.isInstancedMesh){s.center.applyMatrix4(o.matrixWorld);s.radius*=o.matrixWorld.getMaxScaleOnAxis()*1.2}else s.applyMatrix4(o.matrixWorld);inv=f.intersectsSphere(s)}
+      const m=Array.isArray(o.material)?null:o.material;
+      const prims=Array.isArray(o.material)?o.material.length:(g.groups?.length?g.groups.filter(x=>x.count>0).length:1)||1;
+      rows.push({name:o.name||'',root:root?.name||'',parent:o.parent?.name||'',tris:Math.round(per*count),per:Math.round(per),inst:o.isInstancedMesh?o.count:0,draws:prims,mat:m?.type||'multi',matName:m?.name||'',cast:o.castShadow,alpha:(m?.alphaTest||0)>0,tr:(m?.transparent?1:0),inView:inv});
+    });
+    rows.sort((a,b)=>b.tris-a.tris);
+    const byRoot={};for(const r of rows){const k=r.root||'?';const v=byRoot[k]||(byRoot[k]={root:k,meshes:0,draws:0,tris:0,viewMeshes:0,viewDraws:0,viewTris:0});v.meshes++;v.draws+=r.draws;v.tris+=r.tris;if(r.inView){v.viewMeshes++;v.viewDraws+=r.draws;v.viewTris+=r.tris}}
+    const agg=Object.values(byRoot).sort((a,b)=>b.viewTris-a.viewTris);
+    return {visibleMeshes:rows.length,totalTris:rows.reduce((s,r)=>s+r.tris,0),top:rows.slice(0,top),byRoot:agg.slice(0,top),byMat:Object.values(rows.reduce((m,r)=>{const k=r.matName||r.mat;const v=m[k]||(m[k]={mat:k,draws:0,tris:0,viewDraws:0,viewTris:0});v.draws+=r.draws;v.tris+=r.tris;if(r.inView){v.viewDraws+=r.draws;v.viewTris+=r.tris}return m},{})).sort((a,b)=>b.viewTris-a.viewTris).slice(0,12)};
+  },
+  texInventory: (top = 40) => {
+    const seen = new Map(), bySource = new Map();
+    const add = (tex, where) => {
+      if (!tex || !tex.isTexture) return;
+      if (!seen.has(tex.uuid)) seen.set(tex.uuid, { tex, uses: [] });
+      seen.get(tex.uuid).uses.push(where);
+    };
+    const visitMat = (m, where) => {
+      if (!m) return;
+      for (const k of ['map','normalMap','roughnessMap','metalnessMap','alphaMap','emissiveMap','aoMap','bumpMap','displacementMap','specularMap','envMap']) add(m[k], where + '.' + k);
+    };
+    scene.traverse(o => {
+      if (!o.isMesh && !o.isInstancedMesh && !o.isSprite) return;
+      if (Array.isArray(o.material)) o.material.forEach((m,i)=>visitMat(m, o.name || ('mesh#'+o.id) + '['+i+']'));
+      else visitMat(o.material, o.name || ('mesh#'+o.id));
+    });
+    add(scene.environment, 'scene.environment');
+    if (skyEnv.envMap) add(skyEnv.envMap, 'sky.envMap');
+    const rows = [];
+    for (const { tex, uses } of seen.values()) {
+      const src = tex.source || tex;
+      const img = src.data || tex.image;
+      const w = img?.width || 0, h = img?.height || 0;
+      const bpp = 4;
+      const base = w * h * bpp;
+      const mips = tex.generateMipmaps ? base * 4 / 3 : base;
+      const key = src.uuid || ('t:' + tex.uuid);
+      if (!bySource.has(key)) bySource.set(key, { w, h, base: 0, mips: 0, count: 0, uses: [] });
+      const rec = bySource.get(key);
+      rec.count++; rec.base = Math.max(rec.base, base); rec.mips = Math.max(rec.mips, mips);
+      rec.uses.push(...uses.slice(0, 2));
+      rows.push({ uuid: tex.uuid, source: key, name: tex.name || '', w, h, baseMB: +(base / 1048576).toFixed(2), mipsMB: +(mips / 1048576).toFixed(2), uses: uses.slice(0, 2), srcData: !!src.data });
+    }
+    rows.sort((a, b) => b.mipsMB - a.mipsMB);
+    const sources = [...bySource.entries()].map(([k, v]) => ({ source: k, ...v, baseRange: [0], uses: v.uses.slice(0, 2) }));
+    return {
+      textures: seen.size, sources: sources.length,
+      baseMB: +(sources.reduce((s, x) => s + x.base, 0) / 1048576).toFixed(2),
+      mipsMB: +(sources.reduce((s, x) => s + x.mips, 0) / 1048576).toFixed(2),
+      bufferTextures: rows.filter(r => r.srcData).length,
+      top: rows.slice(0, top), topSources: sources.sort((a, b) => b.mips - a.mips).slice(0, top).map(x => ({ ...x, baseMB: +(x.base / 1048576).toFixed(2), mipsMB: +(x.mips / 1048576).toFixed(2) }))
+    };
+  },
+  hier: (minTris = 50000) => {
+    scene.updateMatrixWorld(true);
+    const stat = (o) => { let m = 0, tris = 0; const b = new THREE.Box3();
+      o.traverse(x => { if (!x.isMesh) return; m++; const g = x.geometry; if (!g?.attributes?.position) return;
+        const per = (g.index ? g.index.count : g.attributes.position.count) / 3 * (x.isInstancedMesh ? x.count : 1); tris += per;
+        if (!g.boundingBox) g.computeBoundingBox(); if (!g.boundingBox) return;
+        const bb = g.boundingBox.clone();
+        if (x.isInstancedMesh) { const c = bb.getCenter(new THREE.Vector3()).applyMatrix4(x.matrixWorld); const r = bb.getSize(new THREE.Vector3()).length() * .5 * x.matrixWorld.getMaxScaleOnAxis(); bb.setFromCenterAndSize(c, new THREE.Vector3(r * 2, r * 2, r * 2)); } else bb.applyMatrix4(x.matrixWorld);
+        b.union(bb); });
+      const f = v => +v.toFixed(1);
+      return { name: (o.name || '(anon)').slice(0, 46), m, tris: Math.round(tris), x: [f(b.min.x), f(b.max.x)], y: [f(b.min.y), f(b.max.y)], z: [f(b.min.z), f(b.max.z)] }; };
+    const out = [];
+    for (const r of palaceRoots) { const s = stat(r); s.name = (r.userData.__file || r.name || '') + ' :: ' + s.name; out.push({ grp: 'bjRoot', ...s, kids: r.children.map(stat).filter(k => k.tris >= minTris || k.m > 1).sort((a, b) => b.tris - a.tris).slice(0, 30) }); }
+    if (squareContext) { const s = stat(squareContext); out.push({ grp: 'square', ...s, kids: squareContext.children.map(c => { const k = stat(c); if (/Tiananmen/.test(c.name)) k.grand = c.children.map(stat).sort((a, b) => b.tris - a.tris).slice(0, 40); return k; }).filter(k => k.tris >= minTris || k.m > 1).sort((a, b) => b.tris - a.tris).slice(0, 40) }); }
+    return out;
+  },
 };
 
 // ---------- 9. ANIMATION LOOP + LIVE FPS METER ----------
 const clock = new THREE.Clock();
+const __freezeTime = /[?&]freeze=1/.test(location.search);
+let __occForce = null;
 let fpsFrames = 0, fpsAccum = 0;
 const fpsBadge = document.getElementById('fps-badge');
 
@@ -1240,6 +1464,27 @@ if(TC.weak&&!IS_FAST&&!IS_BAKED)$id('fps-badge').title='根据动作帧率调整
 
 
 
+const __pf=Object.create(null), __pfOn=/[?&]prof=1/.test(location.search);
+let __lastDraws=[];
+if(__pfOn){
+  const __origRBD=renderer.renderBufferDirect.bind(renderer);
+  renderer.renderBufferDirect=function(cam,sc,geo,mat,obj,group){
+    try{
+      const total=geo.index?geo.index.count:geo.attributes.position.count;
+      const drawn=Math.min(total,geo.drawRange?geo.drawRange.count:total);
+      const cnt=obj.isInstancedMesh?obj.count:1;
+      let root=obj;while(root.parent&&root.parent!==bjGroup&&root.parent!==scene&&root.parent!==squareContext)root=root.parent;
+      __lastDraws.push({name:obj.name||'',root:root?.userData?.__file||root?.name||'',mat:mat?.name||mat?.type||'',tris:Math.round(drawn/3)*cnt,cnt});
+    }catch(e){}
+    return __origRBD(cam,sc,geo,mat,obj,group);
+  };
+}
+function __mark(k, fn) {
+  if (!__pfOn) return fn();
+  const t = performance.now(); const r = fn(); const d = performance.now() - t;
+  const p = __pf[k] || (__pf[k] = { n: 0, sum: 0, max: 0 });
+  p.n++; p.sum += d; if (d > p.max) p.max = d; return r;
+}
 const towerFlags = new THREE.Box3(new THREE.Vector3(-69,9,1042),new THREE.Vector3(69,38,1069));
 const plazaFlag = new THREE.Box3(new THREE.Vector3(-14,17,1199),new THREE.Vector3(13,43,1228));
 let lastGateMood='',lastGateTime=-1,lastBeds,gateInFrame=false;
@@ -1275,7 +1520,7 @@ function animate() {
   stream.update(camera.position,TC.motion,ready);
   const frameTime = clock.getDelta();
   const dt = Math.min(frameTime, 0.25);
-  const elapsed = clock.elapsedTime;
+  const elapsed = __freezeTime ? 0 : clock.elapsedTime;
 
   if (camAnim) {
     camAnim.t += dt;
@@ -1301,14 +1546,33 @@ function animate() {
   localEye.copy(camera.position);
   localEye.y /= bjGroup.scale.y;
 
-  if(BJ){updateWillows?.(elapsed,localEye);adjustLOD(localEye);cullCells(now);if(squareContext?.visible)gateTick(elapsed,localEye)}
+  const __occOn = __occForce === null ? !new URLSearchParams(location.search).has('occ0') : __occForce;
+ if(BJ && (IS_BAKED || HIGH) && currentMode === 'beijing' && squareContext) {
+   // 宫城内部低机位（z<980、眼高<70m）时，逐子项隐藏被宫墙完全挡住的现代广场构件：
+   // 天安门现代加饰/毛主席纪念堂/地下通道口不可见；东侧墙外机位保留国家博物馆，西侧墙外保留人民大会堂；
+   // 已合批的 merged:* 与广场地面/纪念碑保持可见，避免任何可见像素变化。
+   const inPalace = __occOn && localEye.y < 70 && localEye.z < 980;
+   const hideAll = inPalace && Math.abs(localEye.x) < 380;
+   if (squareContext.visible === hideAll) squareContext.visible = !hideAll;
+   for (const c of squareContext.children) {
+     let hide = false;
+     if (inPalace && !hideAll) {
+       const n = c.name || '';
+       if (n === 'Tiananmen · present day' || n === 'sq_memorial_zhengyang' || n === 'Subway_WC_forecourt' || n.startsWith('socket_')) hide = true;
+       else if (n === 'sq_national_museum') hide = localEye.x < 380;
+       else if (n === 'sq_great_hall') hide = localEye.x > -380;
+     }
+     if (c.visible === hide) c.visible = !hide;
+   }
+ }
+ if(BJ){__mark('willows',()=>updateWillows?.(elapsed,localEye));__mark('adjustLOD',()=>adjustLOD(localEye));__mark('cullCells',()=>cullCells(now));if(squareContext?.visible)__mark('gateTick',()=>gateTick(elapsed,localEye))}
   const palaceDetail = (QUALITY_TIER === 'ultra' || IS_BAKED) && currentMode === 'beijing' && palaceShot;
-  matBank.setPalaceDetail(palaceDetail);
-  matBank.updateTileRows(localEye, palaceDetail && composer ? composer.readBuffer.height : canvas.height, currentMode === 'beijing');
-  skyEnv.update(elapsed, camera, controls.target, currentMode, palaceDetail, !palaceShot);
+  __mark('setPalaceDetail',()=>matBank.setPalaceDetail(palaceDetail));
+  __mark('tileRows',()=>matBank.updateTileRows(localEye, palaceDetail && composer ? composer.readBuffer.height : canvas.height, currentMode === 'beijing'));
+  __mark('sky',()=>skyEnv.update(elapsed, camera, controls.target, currentMode, palaceDetail, !palaceShot));
   camera.updateMatrixWorld();
-  palaceCraft.update(camera, currentMode === "beijing" && palaceShot);
-  fineAssets.update(camera, currentMode, canvas.height, !!camAnim, palaceDetail);
+  __mark('palaceCraft',()=>palaceCraft.update(camera, currentMode === "beijing" && palaceShot));
+  __mark('fine',()=>fineAssets.update(camera, currentMode, canvas.height, !!camAnim, palaceDetail));
   if (occlusion) {
     const d = controls.getDistance();
     // Use short reach on carvings, wider reach across a court. Fade the pass
@@ -1327,9 +1591,9 @@ function animate() {
      renderer.shadowMap.needsUpdate=true;TC.nextSun=now+1800;TC.sunFrame=dirtyUntil;TC.sunKey=currentMood
   }
   if(IS_BAKED && TC.shadowDirty){TC.shadowDirty=false;renderer.shadowMap.needsUpdate=true}
+  if(__pfOn)__lastDraws=[];
   renderer.info.autoReset=false;renderer.info.reset();
-  if (composer) composer.render();
-  else renderer.render(scene, camera);
+  __mark('render',()=>{if (composer) composer.render(); else renderer.render(scene, camera);});
 
   if(++painted===1)TC.firstFrame();
   adapt(frameGap,now);
@@ -1341,6 +1605,10 @@ function animate() {
   }
 }
 animate();
+
+
+
+
 
 
 

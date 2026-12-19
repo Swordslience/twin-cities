@@ -111,6 +111,48 @@ export function createKaogongjiOverlay(bjGroup) {
   root.add(equalAreas);
   groups.shichaoyifu = equalAreas;
 
+  // R27 P1 无损合批：每个条款组内同材质发光盒/线各自合并为 1 次绘制（加法透明与顺序无关）。
+  root.updateMatrixWorld(true);
+  for (const group of root.children) {
+    const boxByMat = new Map(), linePts = [];
+    group.updateMatrixWorld(true);
+    const groupInv = new THREE.Matrix4().copy(group.matrixWorld).invert();
+    const old = [];
+    group.traverse(o => {
+      if (o.isMesh && !o.isInstancedMesh && !Array.isArray(o.material)) {
+        let arr = boxByMat.get(o.material); if (!arr) { arr = []; boxByMat.set(o.material, arr); }
+        arr.push(o); old.push(o);
+      } else if (o.isLine && !o.isLineSegments) {
+        const p = o.geometry.attributes.position; if (!p) return;
+        for (let i = 0; i + 1 < p.count; i++) linePts.push(p.getX(i), p.getY(i), p.getZ(i), p.getX(i + 1), p.getY(i + 1), p.getZ(i + 1));
+        old.push(o);
+      }
+    });
+    for (const o of old) o.removeFromParent();
+    for (const [mat, arr] of boxByMat) {
+      const g0 = arr[0].geometry, keys = Object.keys(g0.attributes);
+      let totalV = 0, totalI = 0;
+      for (const m of arr) { totalV += m.geometry.attributes.position.count; totalI += m.geometry.index.count; }
+      const out = {}; for (const k of keys) { const a = g0.attributes[k]; out[k] = { arr: new a.array.constructor(totalV * a.itemSize), itemSize: a.itemSize, offset: 0 }; }
+      const idx = new Uint32Array(totalI); let vo = 0, io = 0;
+      for (const m of arr) {
+        const cg = m.geometry.clone(); cg.applyMatrix4(new THREE.Matrix4().multiplyMatrices(groupInv, m.matrixWorld));
+        for (const k of keys) { const a = cg.attributes[k], r = out[k]; r.arr.set(a.array, r.offset); r.offset += a.array.length; }
+        const ia = cg.index.array; for (let i = 0; i < ia.length; i++) idx[io + i] = ia[i] + vo;
+        vo += cg.attributes.position.count; io += ia.length; cg.dispose();
+      }
+      const mg = new THREE.BufferGeometry();
+      for (const k of keys) { const r = out[k]; mg.setAttribute(k, new THREE.BufferAttribute(r.arr, r.itemSize)); }
+      mg.setIndex(new THREE.BufferAttribute(idx, 1));
+      group.add(new THREE.Mesh(mg, mat));
+    }
+    if (linePts.length) {
+      const lg = new THREE.BufferGeometry();
+      lg.setAttribute('position', new THREE.Float32BufferAttribute(linePts, 3));
+      group.add(new THREE.LineSegments(lg, goldLine));
+    }
+  }
+
   function setClause(id) {
     const all = id === 'all';
     for (const [k, g] of Object.entries(groups)) g.visible = all || k === id;

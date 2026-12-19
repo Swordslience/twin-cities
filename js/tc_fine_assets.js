@@ -134,7 +134,7 @@ export function createFineAssets(group, loader, quality) {
       for (const mount of JSON.parse(node.userData.palaceProps)) add(...mount);
     });
   }
-  async function fetchLevel(id,level) {
+  async function fetchLevel(id,level,silent=false) {
     const key = id + '-' + levels[level];
     if (meshes.has(key) || failed.has(key)) return;
     if (pending.has(key)) return pending.get(key);
@@ -187,7 +187,7 @@ export function createFineAssets(group, loader, quality) {
       meshes.set(key,{batch,reflected,mat,detail});
       root.add(batch);
       dirty = true;
-      TC.wake?.(640);TC.markShadowDirty?.();
+      TC.wake?.(640);if(!silent)TC.markShadowDirty?.();
     }).catch(err => {
       failed.add(key);
       console.warn('保留已加载的陈设精度', key, err);
@@ -321,9 +321,26 @@ export function createFineAssets(group, loader, quality) {
       }
     }
   }
+  // R27 P0 预热：首帧显示后，在后台顺序预取全部近景/特写 LOD，避免首次切到特写机位时才解析 GLB、
+  // 上传贴图并触发整帧阴影重绘造成 180–400ms 卡顿。全程静默，不阻塞加载首屏，也不改变任何几何/贴图。
+  let prefetchStarted = false;
+  async function prefetch() {
+    if (prefetchStarted || !started) return;
+    prefetchStarted = true;
+    const queue = [];
+    for (const id of kinds.keys()) {
+      for (const i of [1, 2]) if (TC.files.base['assets/fine/' + id + '-' + levels[i] + '.glb']) queue.push([id, i]);
+    }
+    let any = false;
+    for (const [id, i] of queue) {
+      try { await fetchLevel(id, i, true); any = true; } catch (_) {}
+      if (TC.closing) return;
+    }
+    if (any) { if (TC.warmFine) TC.warmFine(); else { TC.markShadowDirty?.(); TC.wake?.(640); } }
+  }
   function status() {
     return {ready:started,pending:[...pending.keys()],failed:[...failed],waiting:pendingDetail,
       active:Object.fromEntries([...meshes].map(([k,{batch,reflected}])=>[k,batch.count+(reflected?.count||0)]).filter(([,n])=>n))};
   }
-  return {register,start,update,status};
+  return {register,start,update,status,prefetch};
 }
