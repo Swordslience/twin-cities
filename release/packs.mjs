@@ -26,6 +26,9 @@ function group(items,original=false){
 const lib='vendor/three/jsm/libs/draco/gltf/';
 const common=group(['draco_decoder.wasm','draco_wasm_wrapper.js'].map(f=>[lib+f,read(lib+f)]),true)
 const assets=fn=>fs.readdirSync(src+'/assets/'+fn);
+const bakedHero=/^(bj_imperial_tile_diff|baked_(dougong|screen|geshan_door|lacquer|wuying)_diff|fc_(court|causeway|ashlar|wall|grass|rock|mosaic|plaques_atlas_diff|danbi_dragon_diff))/;
+const bakedLeaf=/^(fc_(willow|scale_leaf|spray_juniper|spray_pine)|foliage_)/;
+const bakedDim=n=>bakedHero.test(n)?2048:bakedLeaf.test(n)?1536:1024;
 const imageCache=new Map();
 async function image(file,size,quality){
  const key=file+size+quality;
@@ -48,7 +51,8 @@ for(const city of ['beijing','rome']){
     if(/_(norm|rough)\d*\.(webp|png)$/.test(n))continue;
     const ov='assets/textures/baked_src/'+n;
     const file=fs.existsSync(src+'/'+ov)?ov:key;
-    const bin=await image(file,1024,91);
+    const d=bakedDim(n);
+    const bin=await image(file,d,d>=2048?88:91);
     tex.push([key,bin,'image/webp']);continue;
    }
    let dim=fast?384:bj?1152:574;
@@ -62,7 +66,7 @@ for(const city of ['beijing','rome']){
   if(bakedTier&&fs.existsSync(src+'/assets/textures/baked_src')){
    for(const n of assets('textures/baked_src')){
     if(!/\.(webp|png)$/.test(n)||pbrNames.has(n)||n==='seal_roundel.png'||n.endsWith('.orig'))continue;
-    const key='assets/textures/pbr/'+n;tex.push([key,await image('assets/textures/baked_src/'+n,1024,91),'image/webp']);
+    const d=bakedDim(n),key='assets/textures/pbr/'+n;tex.push([key,await image('assets/textures/baked_src/'+n,d,d>=2048?88:91),'image/webp']);
    }
   }
   if(bj)for(const n of assets('axis')){let f='assets/axis/'+n;tex.push([f,high?read(f):await image(f,fast?384:1536,90),high?null:'image/webp'])}
@@ -73,7 +77,7 @@ for(const city of ['beijing','rome']){
     if(total>3500000){cfg.start.push(group(batch,high));batch=[];total=0}
   }
   if(batch.length)cfg.start.push(group(batch,high));
-  if(high&&bj){let f='assets/textures/kloofendal_48d.hdr';cfg.sky=group([[f,read(f)]],true)}
+  if((high||bakedTier)&&bj){let f='assets/textures/kloofendal_48d.hdr';cfg.sky=group([[f,read(f)]],true)}
   for(const kind of bj?['models_opt','fine']:['models_opt'])for(const n of assets(kind)){
    if(!n.endsWith('.glb')||(bj===n.startsWith('rm_')))continue;
    const file=kind+'/'+n,f='assets/'+file,baked=t=>'baked/'+t+'/'+file;

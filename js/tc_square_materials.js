@@ -301,6 +301,11 @@ export function createSquareMaterials(bank) {
     for (const k of Object.keys(sqMats)) {
       const src = sqMats[k];
       if (!src || !(src.isMeshStandardMaterial || src.isMeshPhysicalMaterial || src.isMeshPhongMaterial)) continue;
+      if (k === 'mat_sq_plaza_granite') src.color.multiply(new THREE.Color(1.32, 1.34, 1.49));
+      if (k === 'mat_sq_plaza_curb') src.color.multiply(new THREE.Color(1.18, 1.18, 1.28));
+      if (k === 'mat_sq_asphalt') src.color.multiply(new THREE.Color(1.28, 1.19, 1.41));
+      if (k === 'mat_sq_nm_bronze_roof') src.color.multiply(new THREE.Color(0.90, 1.0, 1.43));
+      if (k === 'mat_sq_gh_glaze_yellow') src.color.multiply(new THREE.Color(1.0, 1.01, 1.19));
       const metal = /gold|steel|plaque|glass|e_door|e_bronze|f_satin|e_gold|e_mould|e_petal/.test(k) || (src.metalness || 0) > 0.30;
       const o = { map:src.map || null, color:src.color ? src.color.clone() : new THREE.Color(0xffffff),
         vertexColors:!!src.vertexColors, side:src.side, alphaTest:src.alphaTest || 0, alphaMap:src.alphaMap || null,
@@ -410,4 +415,6 @@ function exitSign(code,aniso){
   const map=new THREE.CanvasTexture(c);map.colorSpace=THREE.SRGBColorSpace;map.flipY=false;map.anisotropy=aniso;
   return new THREE.MeshBasicMaterial({map,side:THREE.DoubleSide,toneMapped:false});
 }
+
+
 

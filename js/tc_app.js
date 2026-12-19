@@ -278,7 +278,7 @@ function adjustLOD(eye){
  lastLOD.copy(eye);
  let dirty=false;
  for(const v of treeSectors.values()){
-   const useNear=HIGH||IS_BAKED&&eye.y<165&&Math.hypot(eye.x-v.x,eye.z-v.z)<228||eye.y<165&&Math.hypot(eye.x-v.x,eye.z-v.z)<(HIGH?288:IS_FAST?158:204);
+   const useNear=HIGH||IS_BAKED&&Math.hypot(eye.x-v.x,eye.z-v.z)<(TC.mobile?250:380)||eye.y<165&&Math.hypot(eye.x-v.x,eye.z-v.z)<(HIGH?288:IS_FAST?158:204);
    if(v.detail===useNear)continue;
    dirty=true;v.detail=useNear;
    for(const batch of v.full)batch.visible=useNear
@@ -1341,5 +1341,7 @@ function animate() {
   }
 }
 animate();
+
+
 
 

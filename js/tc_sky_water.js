@@ -479,7 +479,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
   sunLight.position.set(...MOODS.sunset.sunPos);
   sunLight.castShadow = renderer.shadowMap.enabled;
   if (sunLight.castShadow) {
-    const sSize = tier === 'ultra' ? 4096 : (tier === 'fast' ? 1024 : 2048);
+    const sSize = tier === 'ultra' || tier === 'baked' ? 4096 : (tier === 'fast' ? 1024 : 2048);
     sunLight.shadow.mapSize.set(sSize, sSize);
     sunLight.shadow.camera.near = 1;
     sunLight.shadow.camera.far = 5700;
@@ -627,8 +627,11 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
         }
         if (tier === 'baked') {
           renderer.toneMappingExposure = clear ? 1.03 : (dusk ? 1.03 : 1.025);
-          hemiLight.intensity = clear ? .96 : (dusk ? .92 : .86);
-          fillLight.intensity = clear ? .31 : (dusk ? .28 : .30);
+          hemiLight.color.setHex(clear ? 0xd6e6ff : 0xdcb896);
+          hemiLight.groundColor.setHex(clear ? 0x858896 : 0xb48456);
+          fillLight.color.setHex(clear ? 0xa7c8f2 : 0xb49c88);
+          hemiLight.intensity = clear ? .94 : (dusk ? .92 : .86);
+          fillLight.intensity = clear ? .32 : (dusk ? .28 : .30);
           sunLight.intensity = clear ? 4.55 : (dusk ? 4.2 : current.sunIntensity * 1.18);
         }
       } else if (night && tier !== 'fast') {

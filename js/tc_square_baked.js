@@ -59,8 +59,8 @@ const SURFACE = `
       float blade2=texture2D(bqMineral,bSt*vec2(.31,.29)+vec2(.61,.18)).g;
       float patchVar=texture2D(bqMineral,bSt*vec2(.045,.052)+vec2(.22,.77)).g;
       float stripe=.94+.065*sin(bp.x*1.32);
-      vec3 darkTurf=vec3(.072,.148,.044);
-      vec3 warmTurf=vec3(.155,.248,.076);
+      vec3 darkTurf=vec3(.096,.179,.068);
+      vec3 warmTurf=vec3(.204,.297,.120);
       vec3 turf=mix(darkTurf,warmTurf,clamp(.35+(patchVar-.13)*3.2+(blade2-.13)*1.8,0.,1.));
       turf*=stripe*(.88+clamp((blade1-.13)*1.45,-.16,.20));
       diffuseColor.rgb=turf;
@@ -81,6 +81,9 @@ const SURFACE = `
       float track=exp(-pow(abs(fract((abs(uRoad)-1.6)/3.6)-.5),2.)*22.)*.14;
       float gutter=smoothstep(13.5,16.2,abs(uRoad))*isNS*.16;
       diffuseColor.rgb*=(.92+.18*(agg1-.13)+.22*(agg2-.13)-track-gutter);
+      diffuseColor.rgb*=vec3(1.10,1.04,1.13);
+      diffuseColor.rgb*=vec3(1.05,1.03,1.09);
+      diffuseColor.rgb*=vec3(1.12,1.11,1.19);
       diffuseColor.rgb*=1.+bGrain*.24;
     #endif
     #ifdef BQ_COURSE
@@ -159,3 +162,4 @@ export function applyBakedSquareFinish(bank, mats) {
     mat.needsUpdate = true;
   }
 }
+
