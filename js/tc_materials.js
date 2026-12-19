@@ -71,6 +71,7 @@ export class TwinCitiesMaterialBank {
     const clamp = !!opts.clamp;
     const flipY = !!opts.flipY;
     const isFast = this.tier === 'fast';
+    const noDetail = isFast || this.tier === 'baked';
     const params = {
       map: this._loadTex(`${stem}_diff`, true, rep, clamp, flipY),
       vertexColors: opts.vertexColors !== undefined ? opts.vertexColors : true,
@@ -80,12 +81,12 @@ export class TwinCitiesMaterialBank {
       color: new THREE.Color(opts.tint || 0xffffff),
       side: opts.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
     };
-    if (!isFast || opts.forceNormal) {
+    if (!noDetail) {
       params.normalMap = this._loadTex(`${stem}_norm`, false, rep, clamp, flipY);
       const ns = opts.normalScale !== undefined ? opts.normalScale : 1.05;
       params.normalScale = new THREE.Vector2(ns, ns);
     }
-    if (!isFast) {
+    if (!noDetail) {
       params.roughnessMap = this._loadTex(`${stem}_rough`, false, rep, clamp, flipY);
     }
     return new THREE.MeshStandardMaterial(params);
@@ -327,7 +328,7 @@ export class TwinCitiesMaterialBank {
         float lip=smoothstep(.80,1.,v)*(1.-smoothstep(.25,1.25,aa.y));
         float batch=sin(floor(row.x)*58.72+3.14)*.066*(1.-smoothstep(.4,1.21,aa.x));
         float dust=sin(vMapUv.x*2.3+sin(vMapUv.y*4.7))*sin(vMapUv.y*1.73)*.065;
-        diffuseColor.rgb*=vec3(.91,.89,.86)+batch+dust+rib*.13-.32*lip;
+        diffuseColor.rgb*=vec3(.935,.92,.92)+batch+dust+rib*.13-.32*lip;
         float hand=fract(sin(dot(floor(row),vec2(23.79,78.1)))*6531.2);
         float joint=(1.-smoothstep(.21,.44,aa.y))*(1.-smoothstep(.018,.11,min(v,1.-v)));
         diffuseColor.rgb*=1.+(.105*(hand-.50)-joint*.43)*(1.-smoothstep(.3,.9,aa.x));
@@ -363,7 +364,7 @@ export class TwinCitiesMaterialBank {
     // Gleaming Burnished Gilded Copper Fire-Water Vats (鎏金大铜缸) & Ceremonial Gold Vessels!
     M.mat_bj_gilded_bronze = new THREE.MeshStandardMaterial({
       color: 0xe6b448, roughness: 0.45, metalness: 0.66, envMapIntensity: 2.0, vertexColors: true,
-      normalMap: this.tier === 'fast' ? null : this._loadTex('bj_bronze_norm', false, 1),
+      normalMap: (this.tier === 'fast' || this.tier === 'baked') ? null : this._loadTex('bj_bronze_norm', false, 1),
       normalScale: new THREE.Vector2(0.65, 0.65),
       emissive: new THREE.Color(0x4a320a), emissiveIntensity: 0.26,
     });
@@ -504,7 +505,7 @@ export class TwinCitiesMaterialBank {
     M.mat_rm_mosaic        = this._pbr('rm_domus_mosaic',  { roughness: 0.60, normalScale: 1.15, clamp: true, forceNormal: true });
     M.mat_rm_lead_pipe     = new THREE.MeshStandardMaterial({
       color: 0x8ea4b8, roughness: 0.36, metalness: 0.78, envMapIntensity: 1.55, vertexColors: true,
-      normalMap: this.tier === 'fast' ? null : this._loadTex('bj_bronze_norm', false, 2),
+      normalMap: (this.tier === 'fast' || this.tier === 'baked') ? null : this._loadTex('bj_bronze_norm', false, 2),
       normalScale: new THREE.Vector2(0.55, 0.55),
     });
     M.mat_rm_bark          = M.mat_bj_pine_bark;
@@ -519,6 +520,122 @@ export class TwinCitiesMaterialBank {
     });
     this.emissiveMats.push(M.mat_rm_lantern);
 
+    if (this.tier === 'baked') return this._bakedify(M);
+    return M;
+  }
+
+
+
+  // === 半贴图均衡档 (baked): 将程序化叠层离线烘焙进贴图，运行时只走低成本光照 ===
+  _bakedify(M) {
+    const L = o => new THREE.MeshLambertMaterial(o);
+    const P = o => new THREE.MeshPhongMaterial(o);
+    const col = (r,g,b) => new THREE.Color().setRGB(r,g,b);
+    const tex = (n,c=true,rep=1,clamp=false,flip=false) => this._loadTex(n,c,rep,clamp,flip);
+    const oldLime=M.mat_bj_limewash, oldLace=M.mat_bj_lacebark;
+    const oldFol={};
+    for(const k of ['scale_leaf','willow_leaf','cypress_leaf','pine_needle']) oldFol[k]=M['mat_bj_'+k];
+    this._bakedWuyingTex=tex('baked_wuying_diff',true,1,false,false);
+    const explicit=[];
+    const put=(key,mat)=>{ M['mat_bj_'+key]=mat; explicit.push(key); return mat; };
+
+    put('rose_wall', L({map:tex('baked_rose_wall_diff'), side:THREE.DoubleSide}));
+    put('cornice', L({color:0x666574, side:THREE.DoubleSide}));
+    put('dado', L({map:tex('fc_ashlar_diff'), color:col(2.86,3.35,4.26), vertexColors:true, side:THREE.DoubleSide}));
+    const lime=put('limewash', L({map:tex('fc_wall_diff'), vertexColors:false, side:THREE.DoubleSide, emissive:new THREE.Color(0x352f28), emissiveIntensity:1}));
+    lime.onBeforeCompile=oldLime.onBeforeCompile; lime.customProgramCacheKey=()=> 'baked-lime';
+    put('gable_gold', L({map:tex('baked_gable_gold_diff'), vertexColors:true, side:THREE.DoubleSide}));
+    const stone=L({map:tex('fc_ashlar_diff'), color:col(3.22,3.74,4.72), vertexColors:true});
+    put('plinth', stone); M.mat_bj_hanbaiyu=stone; M.mat_bj_limestone=stone;
+    put('belt', L({map:tex('bj_hanbaiyu_diff'), color:col(1.09,1.13,1.17), vertexColors:true, side:THREE.DoubleSide}));
+    put('flagstone', L({map:tex('fc_court_diff'), color:col(.875,.93,1.02), vertexColors:true}));
+    put('pale_paving', L({map:tex('fc_causeway_diff'), color:col(1.02,1.03,1.06), vertexColors:true}));
+    put('wall', L({map:tex('fc_wall_diff'), color:col(1.11,.315,.292), vertexColors:true, side:THREE.DoubleSide}));
+    put('cinnabar', L({map:tex('bj_cinnabar_diff'), color:col(1.23,.71,.69), vertexColors:true}));
+    put('lacquer', L({map:tex('baked_lacquer_diff'), vertexColors:true}));
+    put('beam_red', L({map:tex('bj_cinnabar_diff'), color:col(1.33,.75,.63), vertexColors:true}));
+    put('portico', L({map:tex('bj_cinnabar_diff'), color:col(.22,.112,.12), vertexColors:true}));
+    put('gate_beam', L({map:tex('baked_gate_beam_diff'), vertexColors:true}));
+    const screen=put('screen', L({map:tex('baked_screen_diff'), color:col(1.14,1.10,1.12), emissiveMap:tex('baked_screen_diff'), emissive:new THREE.Color(0xffffff), emissiveIntensity:0.62}));
+    const tileShader=(mat)=>{mat.onBeforeCompile=shader=>{shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+      vec2 row=vMapUv*vec2(10.,7.);
+      vec2 aa=fwidth(row);
+      float tu=fract(row.x),tv=fract(row.y);
+      float flank=abs(tu-.5);
+      float rib=(1.-smoothstep(.03,.25,flank))*(1.-smoothstep(.32,1.28,aa.x));
+      float lip=smoothstep(.80,1.,tv)*(1.-smoothstep(.25,1.25,aa.y));
+      float batch=sin(floor(row.x)*58.72+3.14)*.066*(1.-smoothstep(.4,1.21,aa.x));
+      float dust=sin(vMapUv.x*2.3+sin(vMapUv.y*4.7))*sin(vMapUv.y*1.73)*.065;
+      diffuseColor.rgb*=vec3(.91,.89,.86)+batch+dust+rib*.13-.32*lip;
+      float hand=fract(sin(dot(floor(row),vec2(23.79,78.1)))*6531.2);
+      float joint=(1.-smoothstep(.21,.44,aa.y))*(1.-smoothstep(.018,.11,min(tv,1.-tv)));
+      diffuseColor.rgb*=1.+(.105*(hand-.50)-joint*.43)*(1.-smoothstep(.3,.9,aa.x));
+      diffuseColor.rgb*=.99-.14*pow(max(0.,sin(3.14159*tu)),2.)*(1.-rib)*(1.-smoothstep(.35,1.09,aa.x));
+    `)};mat.customProgramCacheKey=()=> 'baked-tile';mat.needsUpdate=true;return mat};
+    tileShader(put('imperial_tile', P({map:tex('bj_imperial_tile_diff'), color:col(1.21,.995,.57), specular:0x403118, shininess:38, vertexColors:true, emissive:new THREE.Color(0x1b1205), emissiveIntensity:.30})));
+    tileShader(put('tile_ribs', P({map:tex('bj_imperial_tile_diff'), color:col(1.33,1.075,.62), specular:0x403118, shininess:42, vertexColors:true, emissive:new THREE.Color(0x1b1205), emissiveIntensity:.28})));
+    tileShader(put('tilecap', P({map:tex('bj_imperial_tile_diff'), color:col(1.28,1.10,.61), specular:0x403118, shininess:34, vertexColors:true, emissive:new THREE.Color(0x1b1205), emissiveIntensity:.28})));
+    tileShader(put('emerald', P({map:tex('bj_imperial_tile_diff'), color:col(.074,.715,.88), specular:0x14261c, shininess:52, vertexColors:true})));
+    tileShader(put('peacock', P({map:tex('bj_imperial_tile_diff'), color:col(.032,.63,1.99), specular:0x12243a, shininess:52, vertexColors:true})));
+    tileShader(put('violet', P({map:tex('bj_imperial_tile_diff'), color:col(.30,.29,.92), specular:0x22203a, shininess:48, vertexColors:true})));
+    put('grey_tile', L({map:tex('bj_grey_tile_diff'), color:col(.92,.97,1.02), vertexColors:true}));
+    put('city_brick', L({map:tex('bj_city_brick_diff'), color:col(.72,.77,.81), vertexColors:true}));
+    put('dougong', L({map:tex('baked_dougong_diff'), vertexColors:true}));
+    put('pebble', L({map:tex('fc_mosaic'), vertexColors:true}));
+    put('inscription', L({map:tex('fc_duixiu', true, 1, true), vertexColors:true}));
+    put('bronze', P({map:tex('bj_bronze_diff'), color:0xffeacc, specular:0x6b5a3a, shininess:30, vertexColors:true, emissive:new THREE.Color(0x302412), emissiveIntensity:.24}));
+    put('gilded_bronze', P({color:0xe6b448, specular:0xa8853a, shininess:80, vertexColors:true, emissive:new THREE.Color(0x4a320a), emissiveIntensity:.26}));
+    put('gold_finial', P({color:0xf5cb5c, specular:0xffe9a8, shininess:110, vertexColors:true, emissive:new THREE.Color(0x523608), emissiveIntensity:.25}));
+    put('lintel_gold', P({map:tex('bj_imperial_tile_diff'), color:new THREE.Color(0xeec46a), specular:0x5a4520, shininess:34, vertexColors:true}));
+    put('geshan_door', L({map:tex('baked_geshan_door_diff'), vertexColors:false, color:col(1.42,1.30,1.24), emissiveMap:tex('baked_geshan_door_diff'), emissive:new THREE.Color(0x3a2416), emissiveIntensity:0.35}));
+    put('plaque_museum', L({map:tex('baked_plaque_museum_diff'), vertexColors:false, polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-4}));
+    const plaques=put('plaques_atlas', P({map:tex('fc_plaques_atlas_diff', true, 1, true, false), specular:0x6e541a, shininess:46, vertexColors:false, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2}));
+    M.mat_bj_plaque=plaques;
+    put('danbi_dragon', L({map:tex('fc_danbi_dragon_diff', true, 1, true, false), vertexColors:false}));
+    put('dark_wood', L({map:tex('shared_dark_wood_diff'), color:0xc2ab96, vertexColors:true}));
+    put('strata', L({map:tex('rm_strata_diff'), color:0xd0c6b6, vertexColors:true}));
+    put('taihu_rock', L({map:tex('fc_rock_diff'), color:col(2.42,2.38,2.26), vertexColors:true, side:THREE.DoubleSide}));
+    put('jingshan_hill', L({map:tex('fc_grass_diff'), color:col(.432,.787,.48), vertexColors:true}));
+    put('humus', L({map:tex('fc_humus_diff'), color:col(.57,.66,.58), vertexColors:true}));
+    put('pine_bark', L({map:tex('fc_bark_diff'), color:col(1.50,1.62,1.83), vertexColors:true}));
+    const lace=put('lacebark', L({map:tex('fc_bark_diff'), color:col(2.05,2.14,2.02), vertexColors:true}));
+    lace.onBeforeCompile=oldLace.onBeforeCompile; lace.customProgramCacheKey=()=> 'baked-lace';
+    put('sapling', L({map:tex('fc_sapling', true, 1, true), color:0xedffda, side:THREE.DoubleSide}));
+    for(const [key,map,alpha] of [['scale_leaf','fc_scale_leaf',.47],['willow_leaf','foliage_willow_rgba',.29],['cypress_leaf','fc_spray_juniper',.30],['pine_needle','fc_spray_pine',.26]]){
+      const o=oldFol[key];
+      put(key, L({map:o.map, color:o.color.clone(), alphaTest:alpha*.88, side:THREE.DoubleSide, vertexColors:true, emissiveMap:o.map, emissive:new THREE.Color(0x3e5a2c), emissiveIntensity:1.52}));
+    }
+    put('five_earth', L({map:tex('fc_humus_diff', true, 1.9), color:col(2.33,3.51,7.83), vertexColors:true}));
+    put('banner', L({color:0xb03a28, vertexColors:true, side:THREE.DoubleSide}));
+    M.mat_rm_bronze=M.mat_bj_bronze;
+    M.mat_rm_bark=M.mat_bj_pine_bark;
+
+    // Everything else (古罗马/现代广场备用材质) 统一降为无贴图法线的 Lambert。
+    const toLambert=(src)=>{
+      if(!src || src.isMeshLambertMaterial) return src;
+      if(!src.isMeshStandardMaterial && !src.isMeshPhysicalMaterial && !src.isMeshPhongMaterial) return src;
+      const o={ map:src.map||null, color:(src.color?src.color.clone():new THREE.Color(0xffffff)), vertexColors:!!src.vertexColors,
+        side:src.side, transparent:!!src.transparent, opacity:src.opacity, alphaTest:src.alphaTest,
+        emissive:src.emissive?src.emissive.clone():new THREE.Color(0x000000), emissiveMap:src.emissiveMap||null,
+        emissiveIntensity:src.emissiveIntensity!==undefined?src.emissiveIntensity:1,
+        depthWrite:src.depthWrite, depthTest:src.depthTest, polygonOffset:src.polygonOffset,
+        polygonOffsetFactor:src.polygonOffsetFactor, polygonOffsetUnits:src.polygonOffsetUnits,
+        toneMapped:src.toneMapped, fog:src.fog, name:src.name };
+      const m=new THREE.MeshLambertMaterial(o);
+      if(src.userData) m.userData={...src.userData};
+      return m;
+    };
+    const generic=[];
+    const conv=new Map();
+    for(const k of Object.keys(M)){
+      const src=M[k]; if(!src || src===M.mat_bj_plaque) continue;
+      const isPBR=src.isMeshStandardMaterial||src.isMeshPhysicalMaterial||src.isMeshPhongMaterial;
+      if(!isPBR) continue;
+      if(k==='mat_bj_screen'||k==='mat_bj_wuying') continue;
+      if(!conv.has(src)) conv.set(src, toLambert(src));
+      M[k]=conv.get(src); generic.push(k);
+    }
+    window.__bakedMaterials={explicit, generic};
     return M;
   }
 
@@ -761,11 +878,12 @@ export class TwinCitiesMaterialBank {
     m.mat_bj_rose_wall.emissiveIntensity=night?.29:0;
     m.mat_bj_cornice.emissive.setHex(0xffbe78);
     m.mat_bj_cornice.emissiveIntensity=night?.29:0;
-    m.mat_bj_screen.emissive.setHex(0xffb05a);
-    m.mat_bj_screen.emissiveIntensity=night?.77:0;
+    const baked = this.tier === 'baked';
+    m.mat_bj_screen.emissive.setHex(baked ? 0xffffff : 0xffb05a);
+    m.mat_bj_screen.emissiveIntensity=night?.77:(baked?0.44:0);
     m.mat_bj_geshan_door.emissiveMap = m.mat_bj_geshan_door.map;
-    m.mat_bj_geshan_door.emissive.setHex(0xffb55c);
-    m.mat_bj_geshan_door.emissiveIntensity = night ? .78 : 0;
+    m.mat_bj_geshan_door.emissive.setHex(baked ? 0xffffff : 0xffb55c);
+    m.mat_bj_geshan_door.emissiveIntensity = night ? .78 : (baked ? 0.22 : 0);
     m.mat_bj_imperial_tile.emissive.setHex(0xf49635);
     m.mat_bj_imperial_tile.emissiveIntensity = night ? .105 : 0;
     m.mat_bj_tile_ribs.emissive.copy(m.mat_bj_imperial_tile.emissive);

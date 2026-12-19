@@ -9,7 +9,23 @@ const bounds = new THREE.Sphere();
 const view = new THREE.Frustum();
 const clip = new THREE.Matrix4();
 
-function materialFor(id, source, level) {
+function materialFor(id, source, level, quality) {
+  if (quality === 'baked') {
+    let color = source.color ? source.color.clone() : new THREE.Color(0xffffff);
+    let side = (id === 'tree' || id === 'trunk') ? THREE.DoubleSide : (source.side || THREE.FrontSide);
+    const map = source.map || null;
+    let metal = (source.metalness || 0) > 0.3 || ['lion','urn','incense','crane','tortoise','chiwen'].includes(id);
+    if (id === 'lion') { color.setHex(0xb6c9bb); metal = true; }
+    else if (id === 'pillar') { color.setHex(0xf4f7ff).multiplyScalar(1.22); metal = false; }
+    else if (id === 'urn' || id === 'incense') { color.setHex(0xffe5b2).multiplyScalar(id === 'urn' ? 1.42 : 1.14); metal = true; }
+    else if (id === 'crane' || id === 'tortoise') { color.multiplyScalar(id === 'crane' ? 1.93 : 1.25); metal = true; }
+    else if (id === 'tree') { color.setHex(0xbddebe); metal = false; side = THREE.DoubleSide; }
+    else if (id === 'trunk') { color.setHex(0x8b986f); metal = false; }
+    if (map) map.anisotropy = 4;
+    const o = { map, color, side, alphaTest: source.alphaTest || 0, transparent: !!source.transparent, opacity: source.opacity !== undefined ? source.opacity : 1, vertexColors: !!source.vertexColors };
+    if (metal) return new THREE.MeshPhongMaterial({ ...o, specular: new THREE.Color(0x4a3a1e), shininess: 26 });
+    return new THREE.MeshLambertMaterial(o);
+  }
   const m = source.clone();
   if (m.map) m.map.anisotropy = 4;
   m.envMapIntensity = .83;
@@ -96,6 +112,7 @@ export function createFineAssets(group, loader, quality) {
   const pending = new Map();
   const failed = new Set();
   const fast = quality === 'fast';
+  const lazy = fast || quality === 'baked';
   let started = false, dirty = true, detailActive = false;
   const lastCamera = new THREE.Matrix4();
   let lastHeight = 0, lastAspect = 0, lastScale = 0, lastMode = '';
@@ -123,10 +140,10 @@ export function createFineAssets(group, loader, quality) {
     if (pending.has(key)) return pending.get(key);
     const work = loader.loadAsync('assets/fine/' + key + '.glb').then(({scene}) => {
       const src = scene.children[0];
-      const mat = materialFor(id,src.material,level);
+      const mat = materialFor(id,src.material,level,quality);
       const batch = new THREE.InstancedMesh(src.geometry,mat,kinds.get(id).length);
       batch.name = key;
-      batch.castShadow = !fast || id !== 'tree';
+      batch.castShadow = quality==='baked' ? ['chiwen','lion','urn','incense','crane','tortoise'].includes(id) : (!fast || id !== 'tree');
       batch.receiveShadow = true;
       batch.count = 0;
       batch.visible = false;
@@ -170,6 +187,7 @@ export function createFineAssets(group, loader, quality) {
       meshes.set(key,{batch,reflected,mat,detail});
       root.add(batch);
       dirty = true;
+      TC.wake?.(640);TC.markShadowDirty?.();
     }).catch(err => {
       failed.add(key);
       console.warn('保留已加载的陈设精度', key, err);
@@ -183,7 +201,7 @@ export function createFineAssets(group, loader, quality) {
     const load = async () => {
       while (queue.length) {
         const id = queue.shift();
-        if(!fast&&!TC.mobile){
+        if(!lazy&&!TC.mobile){
           for(const [i,level] of levels.entries())if(TC.files.base['assets/fine/'+id+'-'+level+'.glb'])await fetchLevel(id,i);
           continue;
         }
@@ -250,20 +268,21 @@ export function createFineAssets(group, loader, quality) {
         const cullPx=fast?4:TC.mobile?4:1.8,cullDist=fast||TC.mobile?160:520;
         if(!p.onScreen || (px<cullPx&&p.distance>cullDist))continue;
         let level = 0;
+        const rich = quality === 'ultra' || quality === 'baked';
         if (p.onScreen && mode === 'beijing') {
           if (id === 'tree') {
-            if (!fast && p.distance < 39 && closeTrees++ < 2) level = 2;
+            if (rich && p.distance < 39 && closeTrees++ < 2) level = 2;
             else if (p.distance < (fast ? 58 : 138) && mediumTrees++ < 10) level = 1;
           } else if (id === 'trunk') {
-            if (p.distance < 12 && !fast) level = 2;
+            if (p.distance < 12 && rich) level = 2;
             else if (p.distance < 36) level = 1;
           } else {
-            if (!fast && px >= (quality === 'ultra' ? 100 : 156)) level = 2;
+            if (rich && px >= (quality === 'ultra' ? 100 : 86)) level = 2;
             else if (px >= (fast ? 41 : 22)) level = 1;
           }
         }
         if(fast)level=Math.min(1,level);let key = id + '-' + levels[level];
-        if ((fast||TC.mobile) && level && TC.files.base['assets/fine/'+key+'.glb'] && !meshes.has(key) && !pending.has(key) && !failed.has(key))
+        if ((lazy || (fast||TC.mobile)) && level && TC.files.base['assets/fine/'+key+'.glb'] && !meshes.has(key) && !pending.has(key) && !failed.has(key))
           requested.set(key,{id,level,score:Math.max(px,requested.get(key)?.score || 0)});
         while (level && !meshes.has(key)) key = id + '-' + levels[--level];
         const pair = meshes.get(key) || meshes.get(id+'-medium') || meshes.get(id+'-close');
@@ -297,7 +316,7 @@ export function createFineAssets(group, loader, quality) {
     }
     if (requested.size) {
       for (const {id,level} of [...requested.values()].sort((a,b)=>b.score-a.score)) {
-        if (!settle || pending.size >= 2) { pendingDetail = true; break; }
+        if (!settle || pending.size >= (quality==='baked'?3:2)) { pendingDetail = true; break; }
         fetchLevel(id,level);
       }
     }

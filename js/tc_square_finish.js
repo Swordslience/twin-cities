@@ -510,6 +510,7 @@ export function finishSquare(bank,mats) {
     if(k==='gh_emblem')flags.SQ_ENAMEL=1;
     if(/gold_metal|brass|emblem|crest_red/.test(k))flags.SQ_METAL=1;
     mat.defines={...mat.defines,...flags};
+    mat.userData={...(mat.userData||{}),sqFlags:flags,sqProfile:v||null};
     mat.onBeforeCompile=shader=>{
       shader.uniforms.sqIntensity={value:v?v[2]:.92};
       if(flags.SQ_COURSE){

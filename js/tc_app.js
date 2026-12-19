@@ -33,6 +33,7 @@ function wake(ms=540){
 }
 TC.wake=wake;
 const IS_FAST = QUALITY_TIER === 'fast';
+const IS_BAKED = QUALITY_TIER === 'baked';
 
 // ---------- 2. WEBGL2 RENDERER, SCENE, CAMERA & CONTROLS ----------
 const canvas = document.getElementById('cinema-canvas');
@@ -44,8 +45,8 @@ const renderer = new THREE.WebGLRenderer({
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
-renderer.shadowMap.enabled = !TC.mobile&&(HIGH || (!IS_FAST&&!TC.weak));
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;
+renderer.shadowMap.enabled = !TC.mobile&&(HIGH || IS_BAKED || (!IS_FAST&&!TC.weak));
+renderer.shadowMap.type = IS_BAKED ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.32, 10500);
@@ -90,10 +91,10 @@ function applyViewportScale() {
   const dev = window.devicePixelRatio || 1;
   // Desktop balanced/ultra render at native resolution: no pixel-budget downscale.
   // Only the light tier and phones still get a bounded cap so weak hardware survives.
-  const cap = TC.mobile ? (IS_FAST ? (mobileMotion ? 260000 : 365000) : HIGH ? 640000 : 393000) : 0;
+  const cap = TC.mobile ? (IS_FAST ? (mobileMotion ? 260000 : 365000) : IS_BAKED ? 1080000 : HIGH ? 640000 : 393000) : 0;
   let dpr;
-  if (TC.mobile) dpr = Math.min(dev, IS_FAST ? (mobileMotion ? .85 : 1) : HIGH ? 1.1 : 1, Math.sqrt(cap / (w * h))) * scale;
-  else if (HIGH) dpr = Math.max(1, dev) * scale;
+  if (TC.mobile) dpr = Math.min(dev, IS_FAST ? (mobileMotion ? .85 : 1) : IS_BAKED ? 2 : HIGH ? 1.1 : 1, Math.sqrt(cap / (w * h))) * scale;
+  else if (HIGH || IS_BAKED) dpr = Math.max(1, dev) * scale;
   else if (IS_FAST) dpr = Math.min(dev, Math.sqrt((TC.weak ? 392000 : 640000) / (w * h))) * scale;
   else dpr = Math.min(dev, 1.35) * scale;
   wake();
@@ -216,7 +217,7 @@ const MODEL_SPECS = [
   { file: 'fc_outer_court.glb',        group: bjGroup, cast: true,  recv: true },
   { file: 'fc_inner_jingshan.glb',     group: bjGroup, cast: true,  recv: true },
   { file: 'fc_south_zuzhe.glb',        group: bjGroup, cast: true,  recv: true },
-  { file: 'fc_trees.glb',              group: bjGroup, cast: !IS_FAST, recv: true },
+  { file: 'fc_trees.glb',              group: bjGroup, cast: !IS_FAST && !IS_BAKED, recv: true },
   // Eternal City of Ancient Rome (8 Epic GLBs)
   { file: 'rm_colosseum_epic.glb',     group: rmGroup, cast: true,  recv: true },
   { file: 'rm_forum_arch_pantheon.glb',group: rmGroup, cast: true,  recv: true },
@@ -277,7 +278,7 @@ function adjustLOD(eye){
  lastLOD.copy(eye);
  let dirty=false;
  for(const v of treeSectors.values()){
-   const useNear=HIGH||eye.y<165&&Math.hypot(eye.x-v.x,eye.z-v.z)<(HIGH?288:IS_FAST?158:204);
+   const useNear=HIGH||IS_BAKED&&eye.y<165&&Math.hypot(eye.x-v.x,eye.z-v.z)<228||eye.y<165&&Math.hypot(eye.x-v.x,eye.z-v.z)<(HIGH?288:IS_FAST?158:204);
    if(v.detail===useNear)continue;
    dirty=true;v.detail=useNear;
    for(const batch of v.full)batch.visible=useNear
@@ -314,7 +315,7 @@ function adjustLOD(eye){
      const g=o.userData.swap;if(g)o.geometry=HIGH&&Math.abs(eye.z-1058)<160?g.high:g.low
    }
  }
- if(!IS_FAST)return;
+ if(!IS_FAST && !IS_BAKED)return;
  for(const {o,x,y,z,reach,width} of gates){
    const dx=Math.max(0,Math.abs(eye.x-x)-width);
    o.visible=dx*dx+(eye.y-y)**2+(eye.z-z)**2<reach*reach
@@ -409,7 +410,7 @@ function instantiateGrove(root) {
           const tone = .85 + .27 * Math.sin(transform.elements[12]*7.34 + transform.elements[14]*.56);
           batch.setColorAt(index, new THREE.Color(.60 + tone * .61, .49 + tone * .55, .56 + tone * .50));
         });
-        batch.castShadow = !IS_FAST;
+        batch.castShadow = !IS_FAST && !IS_BAKED;
         batch.receiveShadow = true;
         batch.computeBoundingSphere();
         root.add(batch);treeSectors.get(key).full.push(batch);
@@ -441,7 +442,7 @@ MODEL_SPECS.forEach((spec) => {
        }
        if(!o.isInstancedMesh||!['Cast domes','Escutcheons','Ring pulls'].includes(o.name))return;
        const s=o.boundingSphere;if(!s)return;
-       distanceLimit(o,s.center.z,HIGH?126:IS_FAST?48:72,s.center.y,s.center.x,s.radius);
+       distanceLimit(o,s.center.z,HIGH?126:IS_FAST?48:IS_BAKED?64:72,s.center.y,s.center.x,s.radius);
      }); }
         // Keep both original meshes until their replacement is ready. Tianyi is part of the garden.
         if(spec.file==='fc_inner_jingshan.glb'){
@@ -880,12 +881,12 @@ btnAudio?.addEventListener('click', async () => {
   updateAudioBtn();
 });
 
-const tierLabels = { ultra: '🏔 最高画质', balanced: '⚖ 均衡画质', fast: '⚡ 轻量模式' };
-const tierShort = { ultra: '最高画质', balanced: '均衡画质', fast: '轻量模式' };
-const tierOrder = ['ultra', 'balanced', 'fast'];
+const tierLabels = { baked: '🖼 贴图模式', ultra: '🏔 最高画质', balanced: '⚖ 均衡模式', fast: '⚡ 轻量模式' };
+const tierShort = { baked: '贴图模式', ultra: '最高画质', balanced: '均衡模式', fast: '轻量模式' };
+const tierOrder = ['ultra', 'baked', 'balanced', 'fast'];
 if (btnQuality) {
   btnQuality.textContent = tierLabels[QUALITY_TIER];
-  btnQuality.title = `当前：${tierShort[QUALITY_TIER]}。点击按 最高画质 → 均衡画质 → 轻量模式 轮换`;
+  btnQuality.title = `当前：${tierShort[QUALITY_TIER]}。点击切换下一档画质`;
   btnQuality.addEventListener('click', () => {
     if(TC.fixed)return;
     const choices=tierOrder.filter(t=>TC.choices().includes(t));
@@ -1146,6 +1147,8 @@ window.__TWIN_CITIES__ = {
   setPins: setPinsVisible,
   getSquareReady: () => squareContext?.userData?.ready || Promise.resolve(null),
   tier: QUALITY_TIER,
+  baked: IS_BAKED,
+  markShadowDirty: ()=>{TC.shadowDirty=true;wake(240)},
 };
 
 // ---------- 9. ANIMATION LOOP + LIVE FPS METER ----------
@@ -1156,7 +1159,7 @@ const fpsBadge = document.getElementById('fps-badge');
 TC.nextSun=0;
 let droppedAt=0,slowCount=0,checkFrom=0,slowMs=0;
 function adapt(delta,now){
- if(HIGH||(!IS_FAST&&!TC.mobile))return;
+ if(HIGH||IS_BAKED||(!IS_FAST&&!TC.mobile))return;
  if(!TC.motion || delta>1100 || !ready){slowMs=0;slowCount=0;return}
  slowMs+=delta;slowCount++;
  if(slowMs<(TC.mobile?960:2100))return;
@@ -1175,7 +1178,7 @@ for(const k of ['setCam','setMood','selectShot','setPins','setCutaway','setKaogo
 stage.inspect=()=>({ready,city:currentMode,shot:currentShotId,cam:camera.position.toArray(),target:controls.target.toArray(),
    mode:currentMood,drawn:painted,motion:TC.motion,scale,simultaneous:BJ&&!!squareContext?.visible&&bjGroup.visible,
    roots:scene.children.filter(n=>n===bjGroup||n===rmGroup).map(n=>n.name),
-   width:canvas.width,height:canvas.height,render:{...renderer.info.render},mem:{...renderer.info.memory},gl:renderer.getContext().getError(),mobile:!!TC.mobile,asleep,
+   width:canvas.width,height:canvas.height,pixelRatio:renderer.getPixelRatio(),aa:renderer.getContext().getContextAttributes()?.antialias,shadow:renderer.shadowMap.enabled,programs:renderer.info.programs?.length||0,render:{...renderer.info.render},mem:{...renderer.info.memory},gl:renderer.getContext().getError(),mobile:!!TC.mobile,asleep,
    stream:stream.status(),network:TC.status(),models:MODEL_SPECS.map(m=>m.file),
    sockets:BJ&&squareContext?Object.fromEntries(Object.entries(squareContext.userData.sockets).map(([n,v])=>[n,v.getWorldPosition(new THREE.Vector3()).toArray()])):{}
 });
@@ -1226,14 +1229,14 @@ document.querySelector('.top-actions').addEventListener('click',()=>document.bod
 $id('chapter-cover').href='../index.html?city='+TC.city;
 $id('atlas-button').onclick=()=>location.assign('../atlas/index.html?city='+TC.city+'&shot='+currentShotId+'&quality='+TC.quality);
 $id('btn-thermal').textContent='双城对读';$id('btn-thermal').title='打开轻量对读页';
-$id('btn-quality').textContent=({fast:'⚡ 轻量模式',balanced:'⚖ 均衡画质',ultra:'🏔 最高画质'})[QUALITY_TIER];
+$id('btn-quality').textContent=({baked:'🧱 均衡模式（贴图版）',fast:'⚡ 轻量模式',balanced:'⚖ 均衡模式',ultra:'🏔 最高画质'})[QUALITY_TIER];
 if(TC.fixed){
   for(const id of ['btn-quality','btn-thermal','btn-pano'])$id(id).style.setProperty('display','none','important');
   $id('chapter-cover').href='../atlas/index.html?city='+TC.city+'&quality='+TC.quality;
   $id('chapter-cover').textContent='‹ 本章图览';
 }
 if(!BJ){$id('btn-pano').hidden=true;$id('btn-pano').style.display='none'}
-if(TC.weak&&!IS_FAST)$id('fps-badge').title='根据动作帧率调整屏幕分辨率';
+if(TC.weak&&!IS_FAST&&!IS_BAKED)$id('fps-badge').title='根据动作帧率调整屏幕分辨率';
 
 
 
@@ -1243,7 +1246,7 @@ let lastGateMood='',lastGateTime=-1,lastBeds,gateInFrame=false;
 function gateTick(time,eye){
  const beds=eye.y<115&&Math.abs(eye.z-1100)<390;
  const visible=beds&&(emphasize||clipper.intersectsBox(towerFlags)||clipper.intersectsBox(plazaFlag));
- const cadence=TC.mobile?1/11:HIGH?1/48:TC.weak||IS_FAST?1/13:1/25;
+ const cadence=TC.mobile?1/11:HIGH?1/48:IS_BAKED?1/8:TC.weak||IS_FAST?1/13:1/25;
  // Propagate lighting and planting transitions even outside the camera frustum.
  if(lastGateMood!==currentMood||lastBeds!==beds||visible&&(!gateInFrame||time-lastGateTime>=cadence)){
    squareContext.userData.updateGate(time,currentMood,eye);lastGateTime=time;
@@ -1259,7 +1262,8 @@ function animate() {
   requestAnimationFrame(animate);
   const now=performance.now();
   const idle=!camAnim&&!interactive&&now>dirtyUntil&&(!TC.mobile||(!TC.motion&&painted>1));
-  if(document.hidden||(!ready&&now-lastDraw<240)||idle&&(gateInFrame?now-lastDraw<(HIGH?34:TC.weak||IS_FAST?90:48):IS_FAST||now-lastDraw<(HIGH?180:TC.weak?720:360)))return;
+  const idleGap=HIGH?180:IS_BAKED?1600:TC.weak?720:360;
+  if(document.hidden||(!ready&&now-lastDraw<240)||idle&&(gateInFrame?now-lastDraw<(HIGH?34:IS_BAKED?160:TC.weak||IS_FAST?90:48):IS_FAST||now-lastDraw<idleGap))return;
   const frameGap=now-lastDraw;lastDraw=now;
   TC.motion=!!camAnim||interactive||now<settle;
   if(!ready)return;
@@ -1298,7 +1302,7 @@ function animate() {
   localEye.y /= bjGroup.scale.y;
 
   if(BJ){updateWillows?.(elapsed,localEye);adjustLOD(localEye);cullCells(now);if(squareContext?.visible)gateTick(elapsed,localEye)}
-  const palaceDetail = QUALITY_TIER === 'ultra' && currentMode === 'beijing' && palaceShot;
+  const palaceDetail = (QUALITY_TIER === 'ultra' || IS_BAKED) && currentMode === 'beijing' && palaceShot;
   matBank.setPalaceDetail(palaceDetail);
   matBank.updateTileRows(localEye, palaceDetail && composer ? composer.readBuffer.height : canvas.height, currentMode === 'beijing');
   skyEnv.update(elapsed, camera, controls.target, currentMode, palaceDetail, !palaceShot);
@@ -1319,9 +1323,10 @@ function animate() {
   thermal.update(elapsed);
   updatePins();
 
-  if(renderer.shadowMap.enabled&&(now>TC.nextSun||TC.sunKey!==currentMood||TC.sunFrame!==dirtyUntil)){
+  if(renderer.shadowMap.enabled&&!IS_BAKED&&(now>TC.nextSun||TC.sunKey!==currentMood||TC.sunFrame!==dirtyUntil)){
      renderer.shadowMap.needsUpdate=true;TC.nextSun=now+1800;TC.sunFrame=dirtyUntil;TC.sunKey=currentMood
   }
+  if(IS_BAKED && TC.shadowDirty){TC.shadowDirty=false;renderer.shadowMap.needsUpdate=true}
   renderer.info.autoReset=false;renderer.info.reset();
   if (composer) composer.render();
   else renderer.render(scene, camera);
@@ -1331,7 +1336,7 @@ function animate() {
   fpsFrames++;
   fpsAccum += Math.min(frameTime,.15);
   if (fpsAccum >= 0.6) {
-    if (fpsBadge&&!idle&&TC.motion) fpsBadge.textContent = `${Math.round(fpsFrames / fpsAccum)} FPS · ${QUALITY_TIER.toUpperCase()}`;
+    if (fpsBadge&&!idle&&TC.motion) fpsBadge.textContent = `${Math.round(fpsFrames / fpsAccum)} FPS · ${tierShort[QUALITY_TIER]||QUALITY_TIER.toUpperCase()}`;
     fpsFrames = 0; fpsAccum = 0;
   }
 }

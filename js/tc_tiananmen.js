@@ -4,16 +4,21 @@ import * as THREE from '../vendor/three/build/three.module.js';
 
 // Contemporary additions are kept together, separate from the palace GLBs.
 // Crest detail from a photo by Rabs003 (CC BY-SA 3.0). See docs/外景精修说明.md.
+function cheapTiananmen(bank,o,metal=false){
+  if(bank.tier!=='baked')return new THREE.MeshStandardMaterial(o);
+  const {roughness,metalness,envMapIntensity,normalScale,...rest}=o;
+  if(metal)return new THREE.MeshPhongMaterial({...rest,specular:new THREE.Color(0x5c4a2e),shininess:42});
+  return new THREE.MeshLambertMaterial(rest);
+}
 export function addGateFront(root,bank) {
+  const baked=bank.tier==='baked';
   const detail=new THREE.Group();
   detail.name='Tiananmen · present day';
   root.add(detail);
   const geom=[new THREE.BoxGeometry(),new THREE.CylinderGeometry(.5,.5,1,12),
     new THREE.SphereGeometry(.5,12,8),new THREE.IcosahedronGeometry(.5,0),
     new THREE.SphereGeometry(.5,5,4),new THREE.TorusGeometry(.45,.05,5,12)];
-  const finish=[new THREE.MeshStandardMaterial({roughness:.83}),
-    new THREE.MeshStandardMaterial({metalness:.56,roughness:.34,envMapIntensity:1.43}),
-    new THREE.MeshStandardMaterial({roughness:.96,side:THREE.DoubleSide})];
+  const finish=[cheapTiananmen(bank,{roughness:.83}),cheapTiananmen(bank,{metalness:.56,roughness:.34,envMapIntensity:1.43},true),cheapTiananmen(bank,{roughness:.96,side:THREE.DoubleSide})];
   const sets=new Map(), unit=new THREE.Object3D();
   function put(g,m,x,y,z,w,h,d,c,rz=0,rx=0,ry=0){
     const id=10*g+m;
@@ -32,7 +37,7 @@ export function addGateFront(root,bank) {
     }
   }
   function board(x,y,z,w,h,map){
-    const plane=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshStandardMaterial({map,roughness:.78}));
+    const plane=new THREE.Mesh(new THREE.PlaneGeometry(w,h),cheapTiananmen(bank,{map,roughness:.78}));
     plane.position.set(x,y,z);plane.receiveShadow=true;detail.add(plane);
     return plane;
   }
@@ -48,7 +53,7 @@ export function addGateFront(root,bank) {
   }
   const insignia=new THREE.CircleGeometry(1.07,64);
   remap(insignia,[941,495],[1003,495],[1003,559],[941,559]);
-  const crest=new THREE.Mesh(insignia,new THREE.MeshStandardMaterial({map:photo,roughness:.65}));
+  const crest=new THREE.Mesh(insignia,cheapTiananmen(bank,{map:photo,roughness:.65}));
   crest.position.set(0,24.59,1053.42);
   detail.add(crest);
   put(1,1,0,24.59,1053.26,2.18,.29,2.18,gold,0,Math.PI/2);
@@ -134,7 +139,7 @@ export function addGateFront(root,bank) {
     p.fillStyle='#ffb54e';for(const y of [41,54,426,441])p.fillRect(0,y,1536,4);
     return texture(c);
   }
-  const silk=new THREE.MeshStandardMaterial({map:lanternSkin(),roughness:.66,emissive:0xff300b,emissiveIntensity:.052});
+  const silk=cheapTiananmen(bank,{map:lanternSkin(),roughness:.66,emissive:0xff300b,emissiveIntensity:.052});
   silk.emissiveMap=silk.map;
   const shade=new THREE.SphereGeometry(1,192,42,.0,Math.PI*2,.18,Math.PI-.36);
   const pos=shade.attributes.position;
@@ -161,7 +166,7 @@ export function addGateFront(root,bank) {
     }
   }
   // Glazed globes, angled brackets and recessed bases on either side of the passage.
-  const opal=new THREE.MeshStandardMaterial({color:0xfff5dc,emissive:0xffe0ac,emissiveIntensity:.36,roughness:.31});
+  const opal=cheapTiananmen(bank,{color:0xfff5dc,emissive:0xffe0ac,emissiveIntensity:.36,roughness:.31});
   const orb=new THREE.SphereGeometry(.151,20,12);
   for(let n=-2;n<=2;n++)for(const s of [-1,1])for(const z of [1049,1037,1029]){
     const x=n*13+s*([2.76,2.215,1.69][Math.abs(n)]-.089),h=[2.79,2.59,2.34][Math.abs(n)];
@@ -267,7 +272,7 @@ export function addGateFront(root,bank) {
     flood.push(mat);
   });
   // A shallow wash of warm light across the painted brackets at dusk.
-  for(const x of [-24,0,24]){
+  if(!baked)for(const x of [-24,0,24]){
     const light=new THREE.PointLight(0xffb765,0,21,1.57);
     light.position.set(x,17.25,1061.2);detail.add(light);flood.push(light);
   }

@@ -580,7 +580,11 @@ function drum(fine){
 
 // Small irregularities fixed to local wood/stone coordinates. All five
 // material families reuse local images already resident in the bank.
-function finish(bank,family){
+function finish(bank,family,tier){
+  if(tier==='baked'){
+    const color=family==='stone'?0xf3ece0:family==='metal'?0xffd27a:0xffffff;
+    return new T.MeshLambertMaterial({vertexColors:true,color});
+  }
   const m=new T.MeshStandardMaterial({vertexColors:true,roughness:.72,envMapIntensity:family==="stone"?.72:family==="metal"?1.52:1.03});
   m.onBeforeCompile=shader=>{
     shader.uniforms.uSeal={value:bank.roundel};
@@ -752,23 +756,24 @@ function prepareSurfaces(bank,tier) {
 }
 
 export function createPalaceCraft(group,bank,tier) {
-  bank.roundel=roundel(bank);
-  dressAxis(bank);
-  prepareSurfaces(bank,tier);
+  const baked=tier==='baked';
+  if(!baked)bank.roundel=roundel(bank);
+  dressAxis(bank,tier);
+  if(!baked)prepareSurfaces(bank,tier);
   const root=new T.Group();
   root.name='Palace carved joinery';
   group.add(root);
   const ultra=tier==='ultra',fast=tier==='fast';
-  const stone=finish(bank,"stone"),wood=finish(bank,"wood"),metal=finish(bank,"metal");
+  const stone=finish(bank,"stone",tier),wood=finish(bank,"wood",tier),metal=finish(bank,"metal",tier);
   const field=incisionField(bank);
   const pools=new Map(), placements=[];
   const pos=new T.Vector3(),rot=new T.Quaternion(),scale=new T.Vector3(),up=new T.Vector3(0,1,0);
   const matrix=new T.Matrix4(),frustum=new T.Frustum(),bound=new T.Sphere();
   const last=new T.Matrix4();
   let changed=true, lastScale=0;
-  const tileMaterial=new T.MeshStandardMaterial({vertexColors:true,roughness:.45,metalness:.04,envMapIntensity:.89});
+  const tileMaterial=baked?new T.MeshPhongMaterial({vertexColors:true,specular:0x3a2c14,shininess:24}):new T.MeshStandardMaterial({vertexColors:true,roughness:.45,metalness:.04,envMapIntensity:.89});
   // Weathering follows the whole run rather than repeating at every joint.
-  tileMaterial.onBeforeCompile=shader=>{
+  if(!baked)tileMaterial.onBeforeCompile=shader=>{
     shader.uniforms.uKiln={value:bank.materials.mat_bj_plinth.map};
     shader.vertexShader='varying vec3 vKiln;\n'+shader.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\n vKiln=(instanceMatrix*vec4(position,1.)).xyz;');
@@ -795,7 +800,7 @@ export function createPalaceCraft(group,bank,tier) {
       const mesh=new T.InstancedMesh(geometry,material,cap);
       mesh.name='Craft_'+key;
       mesh.count=0;
-      mesh.castShadow=!fast || name==='capital' || name==='bracket';
+      mesh.castShadow=baked ? (name==='capital'||name==='bracket'||name==='post'||name==='towerTile') : (!fast || name==='capital' || name==='bracket');
       mesh.receiveShadow=true;
       mesh.frustumCulled=false;
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -811,7 +816,7 @@ export function createPalaceCraft(group,bank,tier) {
       rot.setFromAxisAngle(up,yaw+extra);
       scale.set(sx,sy,sz);
       const m=new T.Matrix4().compose(pos,rot,scale);
-      placements.push({name,m,center:pos.clone(),radius,near,far:far*(fast?.62:ultra?1:.83),distance:0});
+      placements.push({name,m,center:pos.clone(),radius,near,far:far*(fast?.62:baked?1:ultra?1:.83),distance:0});
     }
     if(kind==='brackets'){
       const span=a,bays=b,over=c, upper=e===1,corner=e===2;
@@ -904,7 +909,7 @@ export function createPalaceCraft(group,bank,tier) {
     visible.sort((a,b)=>a.distance-b.distance);
     for(const {mesh} of pools.values())mesh.count=0;
     for(const p of visible) {
-      const close=!fast && p.distance < p.near*(ultra?1:.64);
+      const close=!fast && p.distance < p.near*(baked?1.1:ultra?1:.64);
       const {mesh,cap}=pool(p.name,close);
       if(mesh.count<cap)mesh.setMatrixAt(mesh.count++,p.m);
     }

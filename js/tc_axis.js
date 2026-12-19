@@ -46,7 +46,7 @@ function scrolls(g,stroke){
   stroke('M-14 -27 Q-33 -42 -12 -59 Q-14 -43 -2 -42 Q10 -52 7 -62 Q27 -42 16 -27',gold,3,'#9c5237');
 }
 
-function fascia(bank,style){
+function fascia(bank,style,cheap=false){
   const texture=drawing(bank,2048,256,(g,line)=>{
     g.translate(1024,128);
     const cool=style==='grass';
@@ -61,10 +61,10 @@ function fascia(bank,style){
     if(cool)scrolls(g,line);
 
     if(!cool){
-      const src=bank.materials.mat_bj_dougong.map.image;
-      const k=src.width/620;
+      const src=bank.materials.mat_bj_dougong?.map?.image;
+      if(src&&src.width){const k=src.width/620;
       // Upper narrow and lower long reserves in the existing pigment atlas.
-      g.drawImage(src,99*k,409*k,419*k,85*k,-534,-83,1068,166);
+      g.drawImage(src,99*k,409*k,419*k,85*k,-534,-83,1068,166);}
     }
     g.restore();
     for(const s of [-1,1]){
@@ -84,7 +84,7 @@ function fascia(bank,style){
       g.restore();
     }
   });
-  return new T.MeshStandardMaterial({map:texture,roughness:.78,metalness:.10,envMapIntensity:.73});
+  return cheap ? new T.MeshLambertMaterial({map:texture}) : new T.MeshStandardMaterial({map:texture,roughness:.78,metalness:.10,envMapIntensity:.73});
 }
 
 // A local lighting response derived from the carved surface. Retain the
@@ -246,7 +246,7 @@ function ground(bank){
   }
 }
 
-function pierPaint(bank){
+function pierPaint(bank,cheap=false){
   const map=drawing(bank,384,1024,(g,line)=>{
     g.fillStyle='#142831';g.fillRect(0,0,384,1024);
     const gold='#cda462',green='#387267',ink='#152334';
@@ -271,7 +271,7 @@ function pierPaint(bank){
     }
     g.beginPath();g.arc(0,0,31,0,Math.PI*2);g.fillStyle=gold;g.fill();
   });
-  return new T.MeshStandardMaterial({map,roughness:.81,metalness:.04});
+  return cheap ? new T.MeshLambertMaterial({map}) : new T.MeshStandardMaterial({map,roughness:.81,metalness:.04});
 }
 
 function glazedCeramic(bank){
@@ -361,8 +361,38 @@ function glazedCeramic(bank){
   return m;
 }
 
-export function dressAxis(bank){
+function stonesBaked(bank){
+  const urls=['stone0','stone1','stone2'];
+  return Promise.all(urls.map((name,i)=>{
+    const photo=new T.Texture();
+    photo.flipY=false;photo.colorSpace=T.SRGBColorSpace;
+    photo.anisotropy=bank.maxAniso;
+    const m=new T.MeshLambertMaterial({map:photo,color:0xf2e8d8});
+    bank.materials['mat_bj_danbi'+i]=m;
+    return bank.loader.loadAsync('assets/axis/'+name+'.png').then(img=>{photo.image=img;photo.needsUpdate=true;});
+  }));
+}
+export function dressAxis(bank,tier='balanced'){
   const M=bank.materials,ready=bank.ready;
+  if(tier==='baked'){
+    M.mat_bj_wuying_tablet=tablet(bank,'武英殿',true);
+    M.mat_bj_pier_paint=pierPaint(bank,true);
+    M.mat_bj_jiaotai_tablet=tablet(bank,'交泰殿',true);
+    M.mat_bj_tianyi_tablet=tablet(bank,'天一门',true);
+    M.mat_bj_qinan_tablet=tablet(bank,'钦安殿',true);
+    M.mat_bj_liuli=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
+    M.mat_bj_grille=new T.MeshLambertMaterial({color:0x4c5b49});
+    M.mat_bj_wuying=new T.MeshLambertMaterial({map:bank._bakedWuyingTex||M.mat_bj_screen.map,color:0xffffff});
+    for(const type of ['grass','dragon','hall'])M['mat_bj_'+type+'_paint']=new T.MeshLambertMaterial();
+    bank.ready=Promise.all([ready,stonesBaked(bank)]).then(()=>{
+      for(const type of ['grass','dragon','hall']){
+        const paint=fascia(bank,type,true);
+        paint.color.setRGB(1.16,1.18,1.19);if(type==='hall')paint.color.setRGB(1.24,1.22,1.16);
+        M['mat_bj_'+type+'_paint'].copy(paint).needsUpdate=true;
+      }
+    });
+    return;
+  }
   ground(bank);M.mat_bj_wuying_tablet=tablet(bank);
   M.mat_bj_pier_paint=pierPaint(bank);
   M.mat_bj_jiaotai_tablet=tablet(bank,'交泰殿');
@@ -441,7 +471,7 @@ export function roundel(bank){
 
 
 // Authentic Qing Dynasty Manchu-Chinese bilingual vertical imperial plaque (满汉合璧竖匾).
-function tablet(bank,label='武英殿'){
+function tablet(bank,label='武英殿',cheap=false){
   const map=drawing(bank,512,720,(ctx,path)=>{
     // Outer gilded bead border + deep vermilion lacquer trim + inner royal indigo field
     for(const [i,c] of [[0,'#7b1e15'],[14,'#d8a64e'],[20,'#781d14'],[34,'#e4bd67'],[42,'#14204e']]){
@@ -518,6 +548,6 @@ function tablet(bank,label='武英殿'){
       drawWord(448,582,[[.16,1,22],[.36,-1,20],[.54,1,22],[.74,-1,18]],[[.26,-1,13,9],[.64,-1,12,9]],[[.24,1,27],[.62,1,26]]);
     }
   });
-  return new T.MeshStandardMaterial({map,roughness:.58,metalness:.22,envMapIntensity:1.15});
+  return cheap ? new T.MeshLambertMaterial({map}) : new T.MeshStandardMaterial({map,roughness:.58,metalness:.22,envMapIntensity:1.15});
 }
 

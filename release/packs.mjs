@@ -35,13 +35,22 @@ async function image(file,size,quality){
 for(const city of ['beijing','rome']){
  const bj=city==='beijing';
  const audio=group(assets('audio').filter(n=>n.endsWith('.mp3')&&(/_rm_/.test(n)!==bj)&&!n.includes('compare')).map(n=>['assets/audio/'+n,read('assets/audio/'+n)]),bj);
- for(const tier of levels){
-  const fast=tier==='fast',high=tier==='ultra',cfg=uploads[city+'-'+tier]={start:[common,audio],base:{},near:{}};
-  const tex=[];
+ const tierLevels=bj?[...levels,'baked']:levels;
+ for(const tier of tierLevels){
+  const fast=tier==='fast',high=tier==='ultra',bakedTier=tier==='baked',cfg=uploads[city+'-'+tier]={start:[common,audio],base:{},near:{}};
+  const tex=[],pbrNames=new Set();
   for(const n of assets('textures/pbr')){
    if(!/\.(webp|png)$/.test(n))continue;
    if(bj?/^rm_/.test(n):!(/^(rm_|shared_|bj_pine_bark|fc_spray_pine|foliage_)/.test(n)))continue;
+   pbrNames.add(n);
    let key='assets/textures/pbr/'+n;
+   if(bakedTier){
+    if(/_(norm|rough)\d*\.(webp|png)$/.test(n))continue;
+    const ov='assets/textures/baked_src/'+n;
+    const file=fs.existsSync(src+'/'+ov)?ov:key;
+    const bin=await image(file,1024,91);
+    tex.push([key,bin,'image/webp']);continue;
+   }
    let dim=fast?384:bj?1152:574;
    if(/_photo|_portrait|d_|fc_spray|_leaf|_pine|foliage/.test(n))dim=fast?512:bj?1536:856;
    if(fast&&/_norm|_rough/.test(n))dim=128;
@@ -49,6 +58,12 @@ for(const city of ['beijing','rome']){
    if(fast&&fs.existsSync(src+'/assets/textures/pbr_fast/'+n))file='assets/textures/pbr_fast/'+n;
    const bin=high?read(key):await image(file,dim,fast?74:bj?91:77);
    tex.push([key,bin,high?null:'image/webp'])
+  }
+  if(bakedTier&&fs.existsSync(src+'/assets/textures/baked_src')){
+   for(const n of assets('textures/baked_src')){
+    if(!/\.(webp|png)$/.test(n)||pbrNames.has(n)||n==='seal_roundel.png'||n.endsWith('.orig'))continue;
+    const key='assets/textures/pbr/'+n;tex.push([key,await image('assets/textures/baked_src/'+n,1024,91),'image/webp']);
+   }
   }
   if(bj)for(const n of assets('axis')){let f='assets/axis/'+n;tex.push([f,high?read(f):await image(f,fast?384:1536,90),high?null:'image/webp'])}
   const water='assets/textures/waternormals.jpg';tex.push([water,read(water)])
@@ -63,7 +78,7 @@ for(const city of ['beijing','rome']){
    if(!n.endsWith('.glb')||(bj===n.startsWith('rm_')))continue;
    const file=kind+'/'+n,f='assets/'+file,baked=t=>'baked/'+t+'/'+file;
    // Each chapter has exactly one permanent geometry per building.
-   const useSource=high||!bj||(!fast&&/sq_plaza_monument|stoneguardian|xiezhi/.test(n));
+   const useSource=high||!bj||(tier==='balanced'&&/sq_plaza_monument|stoneguardian|xiezhi/.test(n));
    if(fast&&n.endsWith('-close.glb')&&!n.startsWith('jialiang')&&!n.startsWith('chiwen'))continue;
    const type=n==='jialiang-close.glb'?'balanced':tier;
    const bytes=useSource||!fs.existsSync(baked(type))?read(f):fs.readFileSync(baked(type));

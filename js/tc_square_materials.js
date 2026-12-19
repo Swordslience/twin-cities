@@ -1,4 +1,5 @@
 import { finishSquare } from './tc_square_finish.js';
+import { applyBakedSquareFinish } from './tc_square_baked.js';
 import * as THREE from '../vendor/three/build/three.module.js';
 
 function makeCanvasTex(canvas, aniso = 8, isColor = true) {
@@ -143,7 +144,7 @@ function buildZhengyangPlaqueTex(aniso) {
 export function createSquareMaterials(bank) {
   const M = bank.materials;
   const aniso = bank.maxAniso || 8;
-  const isFast = bank.tier === 'fast';
+  const isFast = bank.tier === 'fast' || bank.tier === 'baked';
 
   // Helper supporting HDR linear RGB multipliers (>1.0 required for dark base maps like fc_ashlar!)
   function derive(refMat, rgb, opts = {}) {
@@ -166,6 +167,11 @@ export function createSquareMaterials(bank) {
     }
     if (!isFast && refMat && refMat.roughnessMap) {
       p.roughnessMap = refMat.roughnessMap;
+    }
+    if (bank.tier === 'baked') {
+      const q = { map:p.map || null, color:col, vertexColors:p.vertexColors, side:p.side };
+      if ((opts.metalness || 0) > 0.28 || (opts.roughness ?? 0.84) < 0.48) return new THREE.MeshPhongMaterial({ ...q, specular:new THREE.Color(0x4a3d2c), shininess:30 });
+      return new THREE.MeshLambertMaterial(q);
     }
     return new THREE.MeshStandardMaterial(p);
   }
@@ -290,6 +296,33 @@ export function createSquareMaterials(bank) {
      side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});
   }
 
+  // === baked: 广场剩余 PBR 材质降为 Lambert/Phong，保留贴图与透明裁切 ===
+  if (bank.tier === 'baked') {
+    for (const k of Object.keys(sqMats)) {
+      const src = sqMats[k];
+      if (!src || !(src.isMeshStandardMaterial || src.isMeshPhysicalMaterial || src.isMeshPhongMaterial)) continue;
+      const metal = /gold|steel|plaque|glass|e_door|e_bronze|f_satin|e_gold|e_mould|e_petal/.test(k) || (src.metalness || 0) > 0.30;
+      const o = { map:src.map || null, color:src.color ? src.color.clone() : new THREE.Color(0xffffff),
+        vertexColors:!!src.vertexColors, side:src.side, alphaTest:src.alphaTest || 0, alphaMap:src.alphaMap || null,
+        transparent:!!src.transparent, opacity:src.opacity === undefined ? 1 : src.opacity,
+        emissive:src.emissive ? src.emissive.clone() : new THREE.Color(0x000000),
+        emissiveIntensity:src.emissiveIntensity === undefined ? 1 : src.emissiveIntensity, emissiveMap:src.emissiveMap || null,
+        depthWrite:src.depthWrite, polygonOffset:src.polygonOffset, polygonOffsetFactor:src.polygonOffsetFactor, polygonOffsetUnits:src.polygonOffsetUnits,
+        toneMapped:src.toneMapped };
+      const m = metal
+        ? new THREE.MeshPhongMaterial({ ...o, specular:new THREE.Color(0x6a5a3a), shininess:/gold|memorial_plaque/.test(k)?58:28 })
+        : new THREE.MeshLambertMaterial(o);
+      m.name = k;
+      m.userData = { ...(src.userData || {}) };
+      sqMats[k] = m;
+    }
+    for (const k of ['mat_sq_lane_white','mat_sq_lane_yellow']) {
+      const m = sqMats[k];
+      if (m && !m.isMeshBasicMaterial) { m.polygonOffset = true; m.polygonOffsetFactor = -3; m.polygonOffsetUnits = -6; m.needsUpdate = true; }
+    }
+    applyBakedSquareFinish(bank, sqMats);
+  }
+
   function applyToSquareObject(root, castShadow, recvShadow) {
     root.traverse((obj) => {
       if (!obj.isMesh) return;
@@ -310,7 +343,16 @@ export function createSquareMaterials(bank) {
         sqMats.mat_sq_gh_emblem.needsUpdate=true;
       }
       if(oldMat?.name==='mat_sq_e_sun'&&oldMat.map){
-          oldMat.map.anisotropy=aniso;oldMat.roughness=.93;oldMat.emissiveMap=oldMat.map;oldMat.emissive.setHex(0x555555);
+        oldMat.map.anisotropy=aniso;
+        if (bank.tier === 'baked') {
+          if (!sqMats.mat_sq_e_sun) {
+            const m = new THREE.MeshLambertMaterial({ name:'mat_sq_e_sun', map:oldMat.map, color:0x9f9787, emissive:new THREE.Color(0x555555), emissiveMap:oldMat.map, emissiveIntensity:.45 });
+            sqMats.mat_sq_e_sun = m;
+          }
+          obj.material = sqMats.mat_sq_e_sun;
+        } else {
+          oldMat.roughness=.93;oldMat.emissiveMap=oldMat.map;oldMat.emissive.setHex(0x555555);
+        }
         }
         if (Array.isArray(oldMat)) {
         obj.material = oldMat.map((m) => sqMats[m?.name] || m);
@@ -327,9 +369,9 @@ export function createSquareMaterials(bank) {
     tune(mood);
     const night = mood === 'night';
     const dusk = mood === 'sunset';
-    lampGlobe.emissiveIntensity = night ? 2.4 : (dusk ? 0.95 : 0.16);
-    glassDark.emissive.setHex(night ? 0x242331 : 0x000000);
-    glassDark.emissiveIntensity = night ? 0.55 : 0.0;
+    sqMats.mat_sq_lamp_globe.emissiveIntensity = night ? 2.4 : (dusk ? 0.95 : 0.16);
+    sqMats.mat_sq_glass_dark.emissive.setHex(night ? 0x242331 : 0x000000);
+    sqMats.mat_sq_glass_dark.emissiveIntensity = night ? 0.55 : 0.0;
     for(const k of ['e_front','e_back']){const m=sqMats['mat_sq_'+k];m.color.setHex(night?0xc99138:0xa36b1c);}
 
     sqMats.mat_sq_gh_emblem.emissive.setHex(night ? 0x522a0e : 0x000000);

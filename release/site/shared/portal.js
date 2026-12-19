@@ -1,11 +1,13 @@
 (()=>{
 'use strict';
 const $=i=>document.getElementById(i),param=new URLSearchParams(location.search),file=location.protocol==='file:',root=new URL('./',location.href).href;
-const scope='twin17@'+root,local=scope+'|objects',ledger=scope+'|sets',dial=$('storage'),tiers=['fast','balanced','ultra'],labels={fast:'轻量模式',balanced:'均衡画质',ultra:'最高画质'};
+const scope='twin17@'+root,local=scope+'|objects',ledger=scope+'|sets',dial=$('storage'),tiers=['fast','balanced','ultra','baked'],labels={fast:'轻量模式',balanced:'均衡画质',ultra:'最高画质',baked:'贴图模式'};
 let readySet=new Set(),running=false,generation=0,controller,stopRequested=false,paintTimer=0;const partial=new Map();
 const hash=p=>p==='book.js'?BOOK.id:BOOK.files[p][1],size=p=>p==='book.js'?0:BOOK.files[p][0],key=p=>root+'.cached/'+hash(p),idx=k=>root+'.sets/'+k;
 const edition=()=>$('city').value+'-'+$('tier').value,mb=n=>(n/1e6).toFixed(1)+' MB';
-$('city').value=param.get('city')==='rome'?'rome':'beijing';$('tier').value='ultra';
+$('city').value=param.get('city')==='rome'?'rome':'beijing';$('tier').value=$('city').value==='beijing'?'baked':'balanced';
+function syncTier(){const isRome=$('city').value==='rome',opt=$('tier').querySelector('option[value="baked"]');if(opt){opt.disabled=isRome;opt.hidden=isRome}if(isRome&&$('tier').value==='baked')$('tier').value='balanced'}
+syncTier();
 // Entry pages no longer carry a quality preset: every chapter asks the visitor to pick a tier on arrival.
 function link(){
  for(const city of ['beijing','rome']){
@@ -15,7 +17,7 @@ function link(){
  $(city).parentNode.querySelector('a[href^="atlas"]').href='atlas/index.html?city='+city;
  }
  const summary=Array.from(readySet,k=>(k.startsWith('beijing')?'北京 · ':'古罗马 · ')+labels[k.split('-')[1]]).join('、');
- $('note').textContent=file?'本机离线版　·　解压后可直接使用。进入章节后自己选一档画质，老电脑可以选轻量模式，图览无需 3D 显卡。':summary?'已缓存　·　'+summary+'。进入章节后仍可自选画质；断网时请选已缓存的档位。':'最高画质（电脑 · RTX 3060 以上）首次载入约 '+mb(Object.values(BOOK.editions['beijing-ultra']).flat().reduce((n,p)=>n+size(p),0))+'。建议先用右上角「课前缓存」整档下载；手机或旧电脑也可以直接进章节选均衡画质 / 轻量模式。';
+ $('note').textContent=file?'本机离线版　·　解压后可直接使用。进入章节后自己选一档画质，老电脑可以选轻量模式，图览无需 3D 显卡。':summary?'已缓存　·　'+summary+'。进入章节后仍可自选画质；断网时请选已缓存的档位。':'贴图模式（手机 / 核显 / 旧电脑主推）首次载入约 '+mb(Object.values(BOOK.editions['beijing-baked']||BOOK.editions['beijing-balanced']).flat().reduce((n,p)=>n+size(p),0))+'，最高画质约 '+mb(Object.values(BOOK.editions['beijing-ultra']).flat().reduce((n,p)=>n+size(p),0))+'。建议先用右上角「课前缓存」整档下载；手机或核显优先选贴图模式。';
 }
 link();
 const enabled=!file&&window.isSecureContext&&'caches' in window&&'serviceWorker' in navigator;
@@ -92,7 +94,7 @@ async function menu(){
  if(readySet.has(id))$('save').hidden=true
 }
 const preview=()=>menu().catch(e=>$('status').textContent=e.message);
-$('city').onchange=$('tier').onchange=preview;$('cache').onclick=()=>{const asked=param.get('tier');if(tiers.includes(asked))$('tier').value=asked;dial.showModal();preview()};$('close').onclick=()=>dial.close();dial.oncancel=e=>{if(running)e.preventDefault()};
+$('city').onchange=()=>{syncTier();preview()};$('tier').onchange=preview;$('cache').onclick=()=>{const asked=param.get('tier');if(tiers.includes(asked)&&!($('city').value==='rome'&&asked==='baked'))$('tier').value=asked;dial.showModal();preview()};$('close').onclick=()=>dial.close();dial.oncancel=e=>{if(running)e.preventDefault()};
 async function remove(){
  const id=edition();if(!confirm('清除本章此档缓存？其他已缓存档位共用的内容会保留。'))return;
  busy(true);$('save').disabled=true;

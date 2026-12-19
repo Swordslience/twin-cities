@@ -1,7 +1,7 @@
 (async()=>{'use strict';TCGuard.booting=true;
 const $=id=>document.getElementById(id),q=new URLSearchParams(location.search),city=document.body.dataset.chapter,bj=city==='beijing';
 const mobile=bj&&!!window.TCPhone;
-const known=['fast','balanced','ultra'].filter(t=>TC_INDEX.uploads[city+'-'+t]),fixed=known.length===1;
+const known=['fast','balanced','ultra','baked'].filter(t=>TC_INDEX.uploads[city+'-'+t]),fixed=known.length===1;
 const root=new URL('../',location.href).href;
 let stored=[];
 function choices(){return !navigator.onLine&&stored.length?stored:known}
@@ -22,7 +22,8 @@ const checked=checkEditions().catch(()=>{});window.addEventListener('offline',()
 // No automatic tier: a chapter without an explicit, valid quality always opens the three-way chooser.
 const TIERS={
  ultra:{icon:'🏔',name:'最高画质',tag:'电脑 · RTX 3060 以上',desc:'原始模型与高清贴图，走兽、彩画、砖缝都保留原样。体积大、首次载入久一些，建议先做课前缓存。'},
- balanced:{icon:'⚖',name:'均衡画质',tag:'推荐 iPhone 13 以上',desc:'模型适当精简、贴图压缩，画面依旧干净，适合手机、平板和普通笔记本。'},
+ baked:{icon:'🖼',name:'贴图模式',tag:'低配首选 · 手机 / 核显 / 旧电脑',desc:'把光影与古建细节预烘进高清贴图，保留彩绘、斗拱、石雕层次；不依赖强力显卡，画面接近最高画质，更适合手机和核显。'},
+ balanced:{icon:'⚖',name:'均衡画质',tag:'标准电脑 / 备用档',desc:'模型适当精简、贴图压缩，画面依旧干净，适合普通笔记本和备用设备。'},
  fast:{icon:'⚡',name:'轻量模式',tag:'旧电脑 / 省流',desc:'只保留必需模型，打开最快，适合老旧设备或临时网络。'}
 };
 function tierMB(t){
@@ -58,10 +59,11 @@ function choose(offlineEmpty){
  .tc-kicker{font-size:12px;letter-spacing:.22em;color:#d9b469;margin-bottom:10px}
  .tc-choose h2{font-size:clamp(22px,3.4vw,32px);letter-spacing:.08em;margin:0 0 10px;color:#fff6df}
  .tc-choose .tc-lead{margin:0 auto 22px;max-width:640px;font-size:13.5px;line-height:1.75;color:#c9c2b4}
- .tc-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;text-align:left}
+ .tc-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;text-align:left}
  .tc-card{appearance:none;display:flex;flex-direction:column;gap:8px;min-height:220px;padding:18px 16px 16px;border-radius:14px;border:1px solid rgba(240,195,104,.32);background:rgba(13,20,26,.82);color:inherit;font:inherit;cursor:pointer;text-align:left;transition:transform .18s ease,border-color .18s ease,background .18s ease}
  .tc-card:hover,.tc-card:focus-visible{transform:translateY(-2px);border-color:#f0c368;background:rgba(24,34,40,.92);outline:none}
- .tc-card.tc-main{border-color:rgba(240,195,104,.7);background:linear-gradient(160deg,rgba(32,29,22,.92),rgba(13,20,26,.9))}
+ .tc-card.tc-main,.tc-card.tc-baked-main{border-color:rgba(240,195,104,.7);background:linear-gradient(160deg,rgba(32,29,22,.92),rgba(13,20,26,.9))}
+ .tc-card.tc-baked-main{border-color:rgba(126,214,170,.66);background:linear-gradient(160deg,rgba(21,35,31,.94),rgba(13,20,26,.9))}
  .tc-badge{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;letter-spacing:.05em;color:#f0c368}
  .tc-card h3{margin:0;font-size:20px;letter-spacing:.06em;color:#fff6df}
  .tc-tag{font-size:12px;color:#e6b869;letter-spacing:.03em}
@@ -74,27 +76,28 @@ function choose(offlineEmpty){
  .tc-foot a:hover{color:#f0c368}
  .tc-foot a.tc-cache{color:#10201c;background:#f0c368;border:0;border-radius:8px;padding:8px 16px;font-weight:700}
  .tc-note{max-width:700px;margin:0 auto;font-size:12px;line-height:1.75;color:#9c9689}
+ @media(max-width:1120px){.tc-grid{grid-template-columns:repeat(2,1fr)}}
  @media(max-width:760px){.tc-grid{grid-template-columns:1fr}.tc-card{min-height:0;padding:14px}.tc-choose{padding:16px 2px}}
  body.tc-choosing #cinema-canvas,body.tc-choosing #pins-layer,body.tc-choosing .top-bar,body.tc-choosing .story-card,body.tc-choosing #kaogongji-bar,body.tc-choosing #tour,body.tc-choosing #catalog,body.tc-choosing #fps-badge{display:none!important}
  `;
  const wrap=document.createElement('div');wrap.className='tc-choose';wrap.append(style);
  const label=bj?'北京篇 · 紫禁城中轴':'古罗马篇 · 永恒之城';
- const order=['ultra','balanced','fast'].filter(t=>known.includes(t));
- const lead=offlineEmpty?'当前离线，本机还没有缓存任何画质。可以联网后刷新重新进入，或者现在先去「课前缓存」把需要的档位下载下来。':offline?'当前离线：只有标着「已缓存」的档位可以离线打开；未缓存的档位需要先联网或做课前缓存。':'三档进入后随时能在场景右上角切换。想离线上课的话，可以先到首页做一次「课前缓存」。';
+ const order=['ultra','baked','balanced','fast'].filter(t=>known.includes(t));
+ const lead=offlineEmpty?'当前离线，本机还没有缓存任何画质。可以联网后刷新重新进入，或者现在先去「课前缓存」把需要的档位下载下来。':offline?'当前离线：只有标着「已缓存」的档位可以离线打开；未缓存的档位需要先联网或做课前缓存。':`${known.length} 档进入后随时能在场景右上角切换。手机、核显和旧电脑优先选「贴图模式」；想离线上课的话，可以先到首页做一次「课前缓存」。`;
  const intro=document.createElement('div');
  intro.innerHTML=`<div class="tc-kicker">双城纪 · ${label}</div><h2>先选一档画质再进入</h2><p class="tc-lead">${lead}</p>`;
  const grid=document.createElement('div');grid.className='tc-grid';
  for(const t of order){
   const info=TIERS[t],mb=tierMB(t),cached=have.has(t);
-  const b=document.createElement('button');b.type='button';b.className='tc-card'+(t==='ultra'?' tc-main':'');b.dataset.tier=t;
-  const badge=t==='ultra'?'桌面首选 · 不压缩画质':t==='balanced'?'手机首选':'最轻最快';
+  const b=document.createElement('button');b.type='button';b.className='tc-card'+(t==='ultra'?' tc-main':t==='baked'?' tc-baked-main':'');b.dataset.tier=t;
+  const badge=t==='ultra'?'桌面顶配 · 不压缩画质':t==='baked'?'低配高清 · 主推':t==='balanced'?'标准备用':'最轻最快';
   b.innerHTML=`<span class="tc-badge">${info.icon} ${badge}</span><h3>${info.name}</h3><span class="tc-tag">${info.tag}</span><p>${info.desc}</p><span class="tc-meta"><span>首次传输约 ${mb} MB${cached?' · <b>已缓存</b>':''}</span><span class="tc-go">选这一档 →</span></span>`;
   b.onclick=()=>{const u=new URL(location.href);u.searchParams.set('quality',t);location.replace(u)};
   grid.append(b);
  }
  const foot=document.createElement('div');foot.className='tc-foot';
- foot.innerHTML=`<a class="tc-cache" href="../index.html?cache=1&city=${city}&tier=ultra">↓ 先去课前缓存</a><a href="../atlas/index.html?city=${city}&shot=${poster}">🖼 先看图览</a><a href="../index.html">← 返回目录</a>`;
- const note=document.createElement('p');note.className='tc-note';note.textContent='课前缓存＝把整档模型和贴图提前存到本机，上课时不用等；最高画质体积最大，建议用 RTX 3060 以上的电脑，手机建议选均衡画质或轻量模式。';
+ foot.innerHTML=`<a class="tc-cache" href="../index.html?cache=1&city=${city}&tier=${bj?'baked':'balanced'}">↓ 先去课前缓存</a><a href="../atlas/index.html?city=${city}&shot=${poster}">🖼 先看图览</a><a href="../index.html">← 返回目录</a>`;
+ const note=document.createElement('p');note.className='tc-note';note.textContent='课前缓存＝把整档模型和贴图提前存到本机，上课时不用等；最高画质体积最大，建议用 RTX 3060 以上的电脑。手机、核显和旧电脑优先选「贴图模式」，画面接近最高画质且负载低；轻量模式仅作最低配兜底。';
  wrap.append(intro,grid,foot,note);
  overlay.replaceChildren(wrap);
 }
@@ -199,7 +202,7 @@ function enableAudio(){
 // Phones skip the reserve: it would hold ~100 MB of extra buffers in memory and load everything on cellular.
 const used=new Set(),reserve=new Map();
 async function complete(){
- if(!bj||quality==='fast'||mobile)return;
+ if(!bj||quality==='fast'||quality==='baked'||mobile)return;
  const todo=[...new Set(Object.values(files.base))].filter(id=>!used.has(id)&&!pending.has(id));
  const worker=async()=>{while(todo.length){const id=todo.shift();if(!reserve.has(id))reserve.set(id,await get(id))}};
  await Promise.allSettled([worker(),worker(),worker()])

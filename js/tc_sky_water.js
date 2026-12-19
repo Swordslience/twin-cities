@@ -378,7 +378,76 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
         vec3 outgoingLight = albedo;
       `);
   }
-  const stillWater = new THREE.Mesh(waterGeometry, new THREE.MeshStandardMaterial({
+  function createBakedBeijingWater() {
+    const u = {
+      uTime:{value:0}, uNormals:{value:normals},
+      uDeep:{value:new THREE.Color(0x1a4c3d)}, uShallow:{value:new THREE.Color(0x6a9d7f)},
+      uBounce:{value:new THREE.Color(0x77694c)},
+      uZenith:{value:new THREE.Color(MOODS.noon.zenith)},
+      uHorizon:{value:new THREE.Color(MOODS.noon.horizon)},
+      uCloudCol:{value:new THREE.Color(MOODS.noon.cloudCol)},
+      uCloudAlpha:{value:MOODS.noon.cloudAlpha},
+      uSunCol:{value:new THREE.Color(MOODS.noon.sunColor)},
+      uSunDir:{value:new THREE.Vector3(92,168,114).normalize()},
+      uRippleAmp:{value:0.42},
+    };
+    waterUniformsList.push(u);
+    return new THREE.ShaderMaterial({
+      uniforms:u,
+      vertexShader:`
+        varying vec3 vWPos;
+        void main(){
+          vec4 wp=modelMatrix*vec4(position,1.0);
+          vWPos=wp.xyz;
+          gl_Position=projectionMatrix*viewMatrix*wp;
+        }`,
+      fragmentShader:`
+        uniform float uTime,uCloudAlpha,uRippleAmp;
+        uniform vec3 uDeep,uShallow,uBounce,uZenith,uHorizon,uCloudCol,uSunCol,uSunDir;
+        uniform sampler2D uNormals;
+        varying vec3 vWPos;
+        float hash2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}
+        float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);vec2 w=f*f*(3.0-2.0*f);
+          return mix(mix(hash2(i),hash2(i+vec2(1.0,0.0)),w.x),mix(hash2(i+vec2(0.0,1.0)),hash2(i+vec2(1.0,1.0)),w.x),w.y);}
+        float fbm(vec2 p){float v=0.0,amp=0.5;mat2 rot=mat2(0.80,0.60,-0.60,0.80);
+          for(int i=0;i<2;i++){v+=amp*vnoise(p);p=rot*p*2.12+vec2(1.7,9.2);amp*=0.5;}return v;}
+        vec3 skyRefl(vec3 R){
+          float ry=max(R.y,0.015);
+          vec3 sky=mix(uHorizon,uZenith,pow(clamp(ry,0.0,1.0),0.55));
+          vec2 cuv=(R.xz/(ry+0.26))*0.82+vec2(uTime*0.003,uTime*0.0015);
+          float cl=smoothstep(0.46,0.78,fbm(cuv));
+          sky=mix(sky,uCloudCol,cl*smoothstep(0.02,0.30,ry)*uCloudAlpha*0.86);
+          float sd=max(dot(normalize(R),normalize(uSunDir)),0.0);
+          sky+=uSunCol*(pow(sd,20.0)*0.16+pow(sd,260.0)*1.15);
+          return sky;
+        }
+        void main(){
+          vec3 n1=texture2D(uNormals,vWPos.xz*0.052+vec2(uTime*0.011,uTime*0.006)).xyz*2.0-1.0;
+          vec3 n2=texture2D(uNormals,vWPos.xz*0.118+vec2(-uTime*0.008,uTime*0.013)).xyz*2.0-1.0;
+          vec2 slope=(n1.xy*0.62+n2.xy*0.38)*uRippleAmp;
+          float dist=length(cameraPosition-vWPos);
+          float fade=1.0/(1.0+dist*dist*0.000018);
+          vec3 N=normalize(vec3(slope.x*fade,1.0,slope.y*fade));
+          vec3 V=normalize(cameraPosition-vWPos);
+          vec3 R=reflect(-V,N);
+          vec3 H=normalize(normalize(uSunDir)+V);
+          float ndv=clamp(dot(N,V),0.0,1.0);
+          float fresnel=0.060+0.95*pow(1.0-ndv,3.0);
+          float shallowness=clamp(n1.z*0.5+0.5,0.0,1.0);
+          vec3 body=mix(uDeep,uShallow,shallowness*0.55+0.12);
+          vec3 sky=skyRefl(R);
+          float warm=(1.0-smoothstep(0.0,0.50,R.y))*0.68;
+          vec3 env=mix(sky,mix(sky,uBounce,0.55),warm)*vec3(0.92,1.0,0.95);
+          vec3 col=mix(body*0.92,env,clamp(fresnel,0.09,0.86));
+          col+=sky*vec3(0.04,0.055,0.05);
+          float spec=pow(max(dot(N,H),0.0),210.0);
+          col+=uSunCol*spec*1.3;
+          col=mix(col,uHorizon,smoothstep(420.0,900.0,dist)*0.55);
+          gl_FragColor=vec4(col,1.0);
+        }`,
+    });
+  }
+  const stillWater = new THREE.Mesh(waterGeometry, tier === 'baked' ? createBakedBeijingWater() : new THREE.MeshStandardMaterial({
     color: 0x335c58, roughness: .31, metalness: .22, envMapIntensity: .8,
   }));
   const mirror = canal.onBeforeRender;
@@ -429,7 +498,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
 
   // Per-city warm torch/lantern accent lights
   const accentLights = [];
-  if (tier !== 'fast') {
+  if (tier !== 'fast' && tier !== 'baked') {
     const rmPts = [
       [  1.0, -3.6, 74.0, 0xff842a, 36.0, 26.0],
       [  1.0, -3.6, 58.0, 0xff7820, 26.0, 24.0],
@@ -514,6 +583,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
   }
 
   let lastRig = '';
+  let lastBakedShadowKey = '', bakedShadowPending = false;
   function update(elapsed, camera, target, mode, palaceDetail = false, modern = false) {
     skyUniforms.uStarAlpha.value=current.starAlpha*(modern ? .13 : 1);
     const palace = mode === 'beijing';
@@ -554,6 +624,12 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
           hemiLight.color.setHex(0xdcb896);
           hemiLight.groundColor.setHex(0xb48456);
           fillLight.color.setHex(0xb49c88);
+        }
+        if (tier === 'baked') {
+          renderer.toneMappingExposure = clear ? 1.03 : (dusk ? 1.03 : 1.025);
+          hemiLight.intensity = clear ? .96 : (dusk ? .92 : .86);
+          fillLight.intensity = clear ? .31 : (dusk ? .28 : .30);
+          sunLight.intensity = clear ? 4.55 : (dusk ? 4.2 : current.sunIntensity * 1.18);
         }
       } else if (night && tier !== 'fast') {
         renderer.toneMappingExposure = 1.06;
@@ -601,6 +677,11 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
       const center = sunLight.target.position;
       center.set(Math.round(target.x/step)*step, palace ? Math.round(target.y/step)*step : 0, Math.round(target.z/step)*step);
       sunLight.position.copy(center).addScaledVector(lightDirection, 2.4*span+100);
+      if (tier === 'baked') {
+        const key = [Math.round(center.x/4), Math.round(center.y/4), Math.round(center.z/4), Math.round(span/6), current.label, mode, palaceDetail?1:0].join('|');
+        if (key !== lastBakedShadowKey) { lastBakedShadowKey = key; bakedShadowPending = true; }
+        if (bakedShadowPending && !TC.motion) { bakedShadowPending = false; renderer.shadowMap.needsUpdate = true; }
+      }
     }
     accentLights.forEach((a, i) => {
       const scale = mode === 'compare' ? (a.palace ? .051 : .44) : 1;

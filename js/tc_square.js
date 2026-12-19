@@ -20,6 +20,7 @@ export function createSquare(parent, bank, gltfLoader, renderer) {
 
   const sqMatLib = createSquareMaterials(bank);
   const isFast = bank.tier === 'fast';
+  const baked = bank.tier === 'baked';
   const loadedSockets = {};
   let loaded = 0;
 
@@ -55,8 +56,8 @@ export function createSquare(parent, bank, gltfLoader, renderer) {
   const tex = new THREE.CanvasTexture(tile);
   tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
   tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=isFast?1:4;
-  const mat=new THREE.MeshStandardMaterial({map:tex,roughness:.88});
-  const rim=new THREE.MeshStandardMaterial({color:0xb7afa1,roughness:.84});
+  const mat=baked?new THREE.MeshLambertMaterial({map:tex}):new THREE.MeshStandardMaterial({map:tex,roughness:.88});
+  const rim=baked?new THREE.MeshLambertMaterial({color:0xb7afa1}):new THREE.MeshStandardMaterial({color:0xb7afa1,roughness:.84});
   function slab(x0,x1,z0,z1,h,material){
     const g=new THREE.BoxGeometry(x1-x0,h-.15,z1-z0);
     const {uv,position} = g.attributes;
@@ -97,7 +98,7 @@ export function createSquare(parent, bank, gltfLoader, renderer) {
       }
     });
     for(const tex of surfaces){
-      const img=tex.image,limit=TC.mobile?1024:(img.width>4600 || bank.tier!=='ultra' && model.name!=='sq_plaza_monument') ? 2048 : (isFast?1024:bank.tier==='balanced'?2048:4096);
+      const img=tex.image,limit=TC.mobile?1024:(img.width>4600 || bank.tier!=='ultra' && model.name!=='sq_plaza_monument' || bank.tier==='baked') ? 2048 : (isFast?1024:bank.tier==='balanced'?2048:4096);
       if((TC.mobile || bank.tier!=='ultra') &&img.width>limit && typeof ImageBitmap!=='undefined' && img instanceof ImageBitmap){
         try{
           const scaled=await createImageBitmap(img,{resizeWidth:limit,resizeHeight:Math.round(limit*img.height/img.width),resizeQuality:'high',colorSpaceConversion:'none',premultiplyAlpha:'none'});
@@ -160,6 +161,16 @@ export function createSquare(parent, bank, gltfLoader, renderer) {
       if(!obj.isMesh) return;
       obj.castShadow=!isFast;
       obj.receiveShadow=true;
+      if (baked) {
+        const src=obj.material;
+        if (id==='stoneguardian') {
+          obj.material=new THREE.MeshLambertMaterial({map:src.map||null, color:new THREE.Color(0xf2e2c8), vertexColors:!!src.vertexColors, side:src.side, alphaTest:src.alphaTest||0});
+        } else {
+          obj.material=new THREE.MeshLambertMaterial({map:null, color:new THREE.Color(0xd8cab0), vertexColors:!!src.vertexColors, side:src.side, alphaTest:src.alphaTest||0, emissive:new THREE.Color(0x3a3126), emissiveIntensity:.14});
+        }
+        if(obj.material.map) obj.material.map.anisotropy=4;
+        return;
+      }
       obj.material.envMapIntensity=.49;
       if(id==='stoneguardian'){
         obj.material.color.setRGB(.96,.89,.79);
@@ -187,7 +198,7 @@ export function createSquare(parent, bank, gltfLoader, renderer) {
     for (const [i,item] of results.entries()){
       if(item.status!=='fulfilled'){throw item.reason || Error('缺少广场陈设 '+details[i])}
       if(i===0){
-        const stone=new THREE.MeshStandardMaterial({color:0xc9c1b2,roughness:.85});
+        const stone=baked?new THREE.MeshLambertMaterial({color:0xc9c1b2}):new THREE.MeshStandardMaterial({color:0xc9c1b2,roughness:.85});
         for(const side of ['w','e']){
           const group=new THREE.Group();
           group.name='Guardian_'+side;
@@ -198,7 +209,7 @@ export function createSquare(parent, bank, gltfLoader, renderer) {
           lion.rotation.y=.87;
           lion.scale.setScalar(2.79);
           lion.position.y=.082;
-          if(side==='w'){group.scale.x=-1;guardianCub(group,lion,isFast);}
+          if(side==='w'){group.scale.x=-1;guardianCub(group,lion,isFast,baked);}
           group.add(lion);
           for(const [y,h,w,d] of [[0,.086,1.87,2.03]]){
             const base=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),stone);
@@ -295,7 +306,7 @@ function prepareAprons(parent){
 
 // Recess the existing sphere and seat a cub and its forelegs under the western paw.
 // Coordinates are in metres in the local frame before the west-side reflection.
-function guardianCub(group,lion,isFast){
+function guardianCub(group,lion,isFast,baked=false){
   const lionStoneShader=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',
       'if(any(isnan(outgoingLight))||any(isinf(outgoingLight))) outgoingLight=vec3(.37,.33,.28); outgoingLight=clamp(outgoingLight,vec3(0.),vec3(12.));\n#include <opaque_fragment>');
@@ -304,7 +315,8 @@ function guardianCub(group,lion,isFast){
     if(!o.isMesh)return;
     const geo=o.geometry=o.geometry.clone(),v=geo.attributes.position;
     // Re-fitted patch has no valid source tangent frame.
-    o.material=o.material.clone();o.material.onBeforeCompile=lionStoneShader;
+    o.material=o.material.clone();
+    if(!baked)o.material.onBeforeCompile=lionStoneShader;
     o.material.normalMap=null;geo.deleteAttribute('tangent');
     const sn=Math.sin(.87),cs=Math.cos(.87);
     for(let i=0;i<v.count;i++){
@@ -320,10 +332,10 @@ function guardianCub(group,lion,isFast){
       if(!(Math.hypot(normals.getX(i),normals.getY(i),normals.getZ(i))>.001))normals.setXYZ(i,0,1,0);
     }
   });
-  const fur=new THREE.MeshStandardMaterial({color:0xc8bfb0,roughness:.84});
-  const recess=new THREE.MeshStandardMaterial({color:0x756e63,roughness:.86});
-  const stone=new THREE.MeshStandardMaterial({color:0xaea594,roughness:.86});
-  [fur,recess,stone].forEach(m=>m.onBeforeCompile=lionStoneShader);
+  const fur=baked?new THREE.MeshLambertMaterial({color:0xc8bfb0}):new THREE.MeshStandardMaterial({color:0xc8bfb0,roughness:.84});
+  const recess=baked?new THREE.MeshLambertMaterial({color:0x756e63}):new THREE.MeshStandardMaterial({color:0x756e63,roughness:.86});
+  const stone=baked?new THREE.MeshLambertMaterial({color:0xaea594}):new THREE.MeshStandardMaterial({color:0xaea594,roughness:.86});
+  if(!baked)[fur,recess,stone].forEach(m=>m.onBeforeCompile=lionStoneShader);
   const cub=new THREE.Group();cub.name='Western_guardian_cub';
   cub.position.set(-.506,.943,.785);group.add(cub);
   const sphere=new THREE.SphereGeometry(1,16,12);
