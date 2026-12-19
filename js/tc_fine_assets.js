@@ -139,6 +139,8 @@ export function createFineAssets(group, loader, quality) {
     if (meshes.has(key) || failed.has(key)) return;
     if (pending.has(key)) return pending.get(key);
     const work = loader.loadAsync('assets/fine/' + key + '.glb').then(({scene}) => {
+      // R28：预取期间若已离开/关闭场景，不再挂载模型，避免触碰已释放的渲染器与场景。
+      if (silent && TC.closing) return;
       const src = scene.children[0];
       const mat = materialFor(id,src.material,level,quality);
       const batch = new THREE.InstancedMesh(src.geometry,mat,kinds.get(id).length);
@@ -321,22 +323,32 @@ export function createFineAssets(group, loader, quality) {
       }
     }
   }
-  // R27 P0 预热：首帧显示后，在后台顺序预取全部近景/特写 LOD，避免首次切到特写机位时才解析 GLB、
-  // 上传贴图并触发整帧阴影重绘造成 180–400ms 卡顿。全程静默，不阻塞加载首屏，也不改变任何几何/贴图。
-  let prefetchStarted = false;
-  async function prefetch() {
-    if (prefetchStarted || !started) return;
-    prefetchStarted = true;
-    const queue = [];
-    for (const id of kinds.keys()) {
-      for (const i of [1, 2]) if (TC.files.base['assets/fine/' + id + '-' + levels[i] + '.glb']) queue.push([id, i]);
-    }
-    let any = false;
-    for (const [id, i] of queue) {
-      try { await fetchLevel(id, i, true); any = true; } catch (_) {}
-      if (TC.closing) return;
-    }
-    if (any) { if (TC.warmFine) TC.warmFine(); else { TC.markShadowDirty?.(); TC.wake?.(640); } }
+  // R28 P0 预热：全部近景/特写 LOD 在加载遮罩内顺序预取，不阻塞首帧后交互；全程静默，不改变几何/贴图。
+  // 保存并返回同一个 Promise；发起前、挂载前、挂载后及预热前都检查 TC.closing。
+  let prefetchPromise = null;
+  function prefetch() {
+    if (!started) return Promise.resolve();
+    if (prefetchPromise) return prefetchPromise;
+    prefetchPromise = (async () => {
+      const queue = [];
+      for (const id of kinds.keys()) {
+        for (const i of [1, 2]) {
+          const key = id + '-' + levels[i];
+          if (TC.files.base['assets/fine/' + key + '.glb'] && !meshes.has(key) && !pending.has(key) && !failed.has(key)) queue.push([id, i, key]);
+        }
+      }
+      let any = false;
+      for (const [id, i, key] of queue) {
+        if (TC.closing) return;
+        try { await fetchLevel(id, i, true); if (meshes.has(key)) any = true; } catch (_) {}
+        if (TC.closing) return;
+      }
+      if (any && !TC.closing) {
+        if (TC.warmFine) TC.warmFine();
+        else { TC.markShadowDirty?.(); TC.wake?.(640); }
+      }
+    })();
+    return prefetchPromise;
   }
   function status() {
     return {ready:started,pending:[...pending.keys()],failed:[...failed],waiting:pendingDetail,

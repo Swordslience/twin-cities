@@ -1,0 +1,57 @@
+loadSec 37.5 shots 53 state0 {"shot":"fc_joint","glLost":false,"calls":839,"tris":10581578,"programs":121,"textures":154,"geometries":469}
+ 1 fc_joint        T  96.2fps max  21ms >33:   0% | D    60fps p95  20.9 max  21ms >33:   0% | c841 t10.6M
+ 2 fc_taihe        T  66.1fps max 278ms >33: 0.7% | D 108.4fps p95  13.9 max  14ms >33:   0% | c308 t4.6M
+ 3 fc_courtyard    T 111.8fps max  21ms >33:   0% | D 102.6fps p95    14 max  14ms >33:   0% | c353 t4.8M
+ 4 fc_steps        T 113.6fps max  14ms >33:   0% | D  97.3fps p95    14 max  97ms >33: 0.9% | c333 t4.7M
+ 5 fc_eaves        T 109.5fps max  21ms >33:   0% | D  94.3fps p95    14 max  14ms >33:   0% | c288 t4.0M
+ 6 fc_three_halls  T 109.5fps max  28ms >33:   0% | D   104fps p95    14 max  14ms >33:   0% | c338 t4.0M
+ 7 fc_axis         T  97.8fps max  14ms >33:   0% | D  91.5fps p95    14 max  28ms >33:   0% | c381 t4.3M
+ 8 fc_panorama     T 105.6fps max  14ms >33:   0% | D 100.4fps p95    14 max  14ms >33:   0% | c359 t3.9M
+ 9 fc_taihemen     T    95fps max  14ms >33:   0% | D 100.6fps p95    14 max  14ms >33:   0% | c291 t2.9M
+10 fc_qianqingmen  T 120.4fps max  21ms >33:   0% | D 120.6fps p95  13.9 max  14ms >33:   0% | c235 t3.7M
+11 fc_knocker      T   129fps max  14ms >33:   0% | D 123.1fps p95  13.9 max  14ms >33:   0% | c272 t4.2M
+12 fc_wumen        T 112.2fps max  14ms >33:   0% | D 100.9fps p95  13.9 max  14ms >33:   0% | c351 t3.2M
+13 fc_passage      T 114.5fps max  14ms >33:   0% | D 111.5fps p95    14 max  21ms >33:   0% | c405 t4.4M
+14 fc_lattice      T 120.8fps max  42ms >33: 0.4% | D 105.9fps p95    14 max  14ms >33:   0% | c287 t3.4M
+15 fc_zuzhe        T 117.2fps max  14ms >33:   0% | D  79.4fps p95  20.9 max  21ms >33:   0% | c675 t8.2M
+16 fc_taimiao      T  93.5fps max  21ms >33:   0% | D   109fps p95    14 max  14ms >33:   0% | c426 t4.4M
+17 fc_shejitan     T 110.4fps max  14ms >33:   0% | D 113.8fps p95  13.9 max  14ms >33:   0% | c294 t1.8M
+18 fc_kaogongji    T    97fps max  42ms >33: 0.5% | D  78.6fps p95  20.8 max  21ms >33:   0% | c747 t8.0M
+19 fc_shenwumen    T  89.8fps max  28ms >33:   0% | D  59.1fps p95  20.9 max  21ms >33:   0% | c524 t6.1M
+20 fc_tablet       T  85.1fps max  21ms >33:   0% | D  66.6fps p95  20.9 max  21ms >33:   0% | c316 t3.3M
+21 fc_north_axis   T   138fps max  14ms >33:   0% | D 138.1fps p95   7.1 max  14ms >33:   0% | c173 t1.6M
+22 fc_bridge       T 123.6fps max  14ms >33:   0% | D 120.6fps p95  13.9 max  14ms >33:   0% | c453 t6.3M
+23 fc_corner       T  92.3fps max  28ms >33:   0% | D  81.9fps p95  20.9 max  21ms >33:   0% | c932 t10.9M
+24 fc_garden       T 105.6fps max  28ms >33:   0% | D   109fps p95  13.9 max  14ms >33:   0% | c331 t2.8M
+25 fc_cypress      T   119fps max  21ms >33:   0% | D 118.9fps p95  13.9 max  14ms >33:   0% | c311 t2.5M
+26 fc_qinan        T 118.9fps max  14ms >33:   0% | D 109.2fps p95  13.9 max  14ms >33:   0% | c332 t2.9M
+27 fc_rockery      T 122.1fps max  14ms >33:   0% | D 116.5fps p95  13.9 max  14ms >33:   0% | c266 t2.4M
+28 fc_craft        T 123.1fps max  14ms >33:   0% | D 115.8fps p95    14 max  14ms >33:   0% | c272 t3.5M
+29 fc_lion         T 125.8fps max  21ms >33:   0% | D 100.6fps p95    14 max  14ms >33:   0% | c294 t3.0M
+30 fc_crane        T 132.6fps max  14ms >33:   0% | D   119fps p95  13.9 max  14ms >33:   0% | c259 t3.2M
+31 fc_urn          T 132.2fps max  14ms >33:   0% | D 114.6fps p95    14 max  14ms >33:   0% | c281 t3.6M
+32 fc_incense      T 126.3fps max  14ms >33:   0% | D 117.1fps p95  13.9 max  14ms >33:   0% | c249 t2.9M
+33 fc_beasts       T 129.4fps max  14ms >33:   0% | D 112.1fps p95  13.9 max  14ms >33:   0% | c273 t3.4M
+34 fc_xianren      T 130.8fps max  14ms >33:   0% | D 119.6fps p95  13.9 max  14ms >33:   0% | c277 t3.0M
+35 fc_beastdragon  T 125.4fps max  14ms >33:   0% | D 114.8fps p95    14 max  14ms >33:   0% | c472 t6.4M
+36 fc_beastlion    T   114fps max  28ms >33:   0% | D 101.2fps p95    14 max  21ms >33:   0% | c480 t6.5M
+37 fc_qinan_beasts T 118.6fps max  21ms >33:   0% | D 109.6fps p95  13.9 max  14ms >33:   0% | c980 t11.7M
+38 fc_willow       T   114fps max  21ms >33:   0% | D 113.3fps p95  13.9 max  14ms >33:   0% | c957 t11.4M
+39 fc_boughs       T    57fps max  21ms >33:   0% | D  57.4fps p95    21 max  28ms >33:   0% | c463 t5.2M
+40 fc_shore        T 129.4fps max  14ms >33:   0% | D 138.9fps p95   7.1 max  14ms >33:   0% | c196 t2.0M
+41 fc_column       T 112.7fps max 285ms >33: 0.4% | D  75.7fps p95  20.9 max  21ms >33:   0% | c543 t8.7M
+42 fc_tiananmen    T  73.8fps max  28ms >33:   0% | D  70.3fps p95  20.9 max  21ms >33:   0% | c703 t11.4M
+43 fc_flowers      T  67.4fps max  21ms >33:   0% | D    72fps p95  20.9 max  21ms >33:   0% | c691 t12.6M
+44 fc_look         T  93.2fps max  28ms >33:   0% | D  79.9fps p95  20.8 max  21ms >33:   0% | c384 t6.2M
+45 fc_flag         T  95.9fps max  21ms >33:   0% | D  83.1fps p95    14 max  21ms >33:   0% | c521 t7.8M
+46 fc_vault        T  93.7fps max  14ms >33:   0% | D  86.5fps p95    14 max  21ms >33:   0% | c486 t6.8M
+47 fc_square       T  71.1fps max  21ms >33:   0% | D  63.2fps p95  20.9 max  21ms >33:   0% | c842 t10.6M
+48 sq_flagpole     T  63.4fps max  21ms >33:   0% | D  65.7fps p95  20.9 max  21ms >33:   0% | c400 t6.9M
+49 sq_monument     T 134.4fps max  14ms >33:   0% | D 143.9fps p95     7 max   7ms >33:   0% | c126 t2.5M
+50 sq_memorial     T 143.9fps max   7ms >33:   0% | D 143.9fps p95     7 max   7ms >33:   0% | c97 t1.8M
+51 sq_greathall    T 143.9fps max   7ms >33:   0% | D 126.3fps p95  13.9 max  21ms >33:   0% | c84 t1.4M
+52 sq_museum       T   143fps max  14ms >33:   0% | D 138.9fps p95   7.1 max  14ms >33:   0% | c177 t2.8M
+53 sq_zhengyang    T 139.8fps max  14ms >33:   0% | D 143.9fps p95     7 max   7ms >33:   0% | c78 t1.2M
+WORST_DRAG fc_boughs:57.4 fc_shenwumen:59.1 fc_joint:60 fc_square:63.2 sq_flagpole:65.7 fc_tablet:66.6
+WORST_TRANS fc_boughs:57 sq_flagpole:63.4 fc_taihe:66.1 fc_flowers:67.4 fc_square:71.1 fc_tiananmen:73.8
+DONE 53 errs []

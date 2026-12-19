@@ -34,6 +34,8 @@ function wake(ms=540){
 TC.wake=wake;
 const IS_FAST = QUALITY_TIER === 'fast';
 const IS_BAKED = QUALITY_TIER === 'baked';
+const IS_BALANCED = QUALITY_TIER === 'balanced';
+const IS_BALANCED_DESKTOP = IS_BALANCED && !TC.mobile;
 
 // ---------- 2. WEBGL2 RENDERER, SCENE, CAMERA & CONTROLS ----------
 const canvas = document.getElementById('cinema-canvas');
@@ -351,7 +353,7 @@ function cullCells(now){
  if(!TC.motion&&now-past<75&&!interactive&&now>dirtyUntil)return;past=now;
  camera.updateMatrixWorld();proj.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
  clipper.setFromProjectionMatrix(proj);
- if(!IS_FAST && !IS_BAKED)return;
+ if(!IS_FAST && !IS_BAKED && !IS_BALANCED_DESKTOP)return;
  for(const o of batchList){
   const g=o.geometry;if(!o.visible||!g.index||g.index.count<16500)continue;
   const cells=planCells(g);if(!cells?.length)continue;
@@ -422,17 +424,19 @@ function instantiateGrove(root) {
   grove(root,trees);updateWillows=createWillows(root,trees,matBank,IS_FAST);
 }
 
-// R27 P1 无损合批（仅 baked）：同一 GLB 内材质/属性完全一致、且不带交互元数据的静态网格合并为一次绘制。
+// R27 P1 无损合批（baked，R28 扩展到桌面均衡档）：同一 GLB 内材质/属性完全一致、且不带交互元数据的静态网格合并为一次绘制。
 // 顶点坐标原样烘入 root 空间，三角面与材质实例不变；跳过树、地表开洞、TileRibs、天一门走兽与远景层。
 function mergeStaticRoot(root, bank) {
-  if (QUALITY_TIER !== 'baked') return;
+  if (!(QUALITY_TIER === 'baked' || IS_BALANCED_DESKTOP)) return;
   root.updateMatrixWorld(true);
   const bindingByMesh = new Map();
   for (const b of bank.detailBindings || []) bindingByMesh.set(b.mesh, b);
+  // 动态瓦棱网格（按视距显隐）绝不能并入静态批次，否则会失去距离裁剪并在远景常显。
+  const tileSet = new Set(bank.tileRows || []);
   const groups = new Map();
   root.traverse(o => {
     if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || o.children.length) return;
-    if (!o.visible || o.matrixWorld.determinant() < 0) return;
+    if (!o.visible || o.matrixWorld.determinant() < 0 || tileSet.has(o)) return;
     for (let p = o, steps = 0; p && p !== root && steps < 64; p = p.parent, steps++) {
       if (!p.visible || /^(Distant_Beijing|socket_|Guardian_[we]$|memorial-|stoneguardian|SQ_Memorial_Group_Placeholders)/.test(p.name || '')) return;
     }
@@ -539,7 +543,7 @@ MODEL_SPECS.forEach((spec) => {
         insulaFacadeObj = root;
         insulaFacadeObj.visible = !isCutawayActive;
       }
-      if (IS_BAKED && spec.group === bjGroup && ['fc_walls_wumen.glb', 'fc_outer_court.glb', 'fc_inner_jingshan.glb', 'fc_south_zuzhe.glb'].includes(spec.file)) mergeStaticRoot(root, matBank);
+      if ((IS_BAKED || IS_BALANCED_DESKTOP) && spec.group === bjGroup && ['fc_walls_wumen.glb', 'fc_outer_court.glb', 'fc_inner_jingshan.glb', 'fc_south_zuzhe.glb'].includes(spec.file)) mergeStaticRoot(root, matBank);
       spec.group.add(root);
       if (spec.group === bjGroup) palaceRoots.push(root);
       if(spec.file==="fc_base_moat.glb" && squareContext?.visible) squareContext.userData.setAprons(true);
@@ -551,40 +555,97 @@ MODEL_SPECS.forEach((spec) => {
       if (loadedCount === MODEL_SPECS.length) {
         Promise.all([texturesReady, fineAssets.start(),skyEnv.daylightReady]).then(async ([ok]) => {
           if(ok){if(BJ&&!(TC.mobile&&!IS_FAST))await squareContext.userData.ready;
-          if(IS_BAKED&&BJ&&squareContext)mergeStaticRoot(squareContext,matBank);
-          // R27 P0：把全部特写/近景陈设 LOD 在加载遮罩内预取，并预热 palaceDetail 开的材质分支与全部贴图：
-          // 首帧揭示后不再有任何后台解析占用主线程，首次从全景飞入宫城也不会现场上传贴图/编译着色器。
-          if(IS_BAKED&&BJ&&!TC.mobile){try{
-            await fineAssets.prefetch?.();
-            const __warmTex = new Set();
-            const __warmUpload = () => scene.traverse(o => {
-              if(!o.isMesh) return;
-              for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
-                if(!m) continue;
-                for (const k of ['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap','alphaMap','bumpMap','specularMap','lightMap']){
-                  const t = m[k];
-                  if(t && t.isTexture && !__warmTex.has(t)){ __warmTex.add(t); try{renderer.initTexture(t)}catch(_){} }
+          if((IS_BAKED||IS_BALANCED_DESKTOP)&&BJ&&squareContext)mergeStaticRoot(squareContext,matBank);
+          // R27 P0（R28 扩展到桌面均衡档）：加载遮罩内预取全部特写/近景陈设 LOD，并预热宫城近景材质分支与贴图。
+          // R28 加固：相机/材质/瓦棱可见性统一在 finally 恢复并标脏阴影，任何异常都不会污染首帧状态。
+          const __doWarm = IS_BAKED && BJ && !TC.mobile;
+          if(__doWarm){
+            const __sv={p:camera.position.clone(),q:camera.quaternion.clone(),t:controls.target.clone()};
+            let __detailOn=false,__moved=false;
+            try{
+              if(!TC.closing){
+                await fineAssets.prefetch?.();
+                if(!TC.closing){
+                  const __warmTex = new Set();
+                  const __warmUpload = () => scene.traverse(o => {
+                    if(!o.isMesh) return;
+                    for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
+                      if(!m) continue;
+                      for (const k of ['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap','alphaMap','bumpMap','specularMap','lightMap']){
+                        const t = m[k];
+                        if(t && t.isTexture && !__warmTex.has(t)){ __warmTex.add(t); try{renderer.initTexture(t)}catch(_){} }
+                      }
+                    }
+                  });
+                  matBank.setPalaceDetail(true);__detailOn=true;
+                  fineAssets.update(camera,currentMode,canvas.height,false,true);
+                  __warmUpload();
+                  renderer.compile(scene,camera);
+                  // 临时把相机移到全景机位，强制显示全部琉璃瓦棱网格并离屏绘制一帧，提前上传高面数网格缓冲。
+                  camera.position.set(0,620,1450); controls.target.set(0,10,120); camera.lookAt(controls.target); camera.updateMatrixWorld();__moved=true;
+                  try{
+                    const __warmEye=camera.position.clone();__warmEye.y/=bjGroup.scale.y;
+                    matBank.updateTileRows(__warmEye, canvas.height*1000, true);
+                    if(composer) composer.render(); else renderer.render(scene,camera);
+                  }finally{
+                    camera.position.copy(__sv.p); camera.quaternion.copy(__sv.q); controls.target.copy(__sv.t); camera.updateMatrixWorld();__moved=false;
+                  }
+                  matBank.setPalaceDetail(false);__detailOn=false;
+                  fineAssets.update(camera,currentMode,canvas.height,false,false);
+                  __warmUpload();
+                  renderer.compile(scene,camera);
                 }
               }
-            });
-            matBank.setPalaceDetail(true);
-            fineAssets.update(camera,currentMode,canvas.height,false,true);
-            __warmUpload();
-            renderer.compile(scene,camera);
-            // 用全景机位强制显示全部琉璃瓦棱网格并离屏绘制一帧，提前上传它们的顶点/索引缓冲；
-            // 否则首次进入宫城近景才第一次绘制这些高面数网格，GL 线程会上传 200–300ms。
+            }catch(_){
+            }finally{
+              if(__moved){camera.position.copy(__sv.p);camera.quaternion.copy(__sv.q);controls.target.copy(__sv.t);camera.updateMatrixWorld();}
+              if(__detailOn){try{matBank.setPalaceDetail(false)}catch(_){}}
+              try{fineAssets.update(camera,currentMode,canvas.height,false,false)}catch(_){}
+              try{
+                const __eye=camera.position.clone();__eye.y/=bjGroup.scale.y;
+                matBank.updateTileRows(__eye,canvas.height,true);
+              }catch(_){}
+              if(!TC.closing){TC.markShadowDirty?.();TC.wake?.(640);}
+            }
+          } else if(IS_BALANCED_DESKTOP && BJ && !TC.mobile){
+            // R28 均衡档精简预热：保持 palaceDetail=false（与均衡档实际渲染一致），只把首次点击最常去的
+            // 太和殿与神武门近景各离屏渲染一帧，把近景精细陈设的首次着色器/贴图上传前移到加载遮罩内；
+            // 相机、矩阵与精细陈设分布都在 finally 完整恢复，本机实测不改变首帧画面。
             const __sv={p:camera.position.clone(),q:camera.quaternion.clone(),t:controls.target.clone()};
+            const __ps=palaceShot;
+            let __moved=false;
             try{
-              camera.position.set(0,620,1450); controls.target.set(0,10,120); camera.lookAt(controls.target); camera.updateMatrixWorld();
-              matBank.updateTileRows(camera.position, canvas.height*1000, true);
-              if(composer) composer.render(); else renderer.render(scene,camera);
-            }catch(_){}
-            camera.position.copy(__sv.p); camera.quaternion.copy(__sv.q); controls.target.copy(__sv.t); camera.updateMatrixWorld();
-            matBank.setPalaceDetail(false);
-            fineAssets.update(camera,currentMode,canvas.height,false,false);
-            __warmUpload();
-            renderer.compile(scene,camera);
-          }catch(_){}}
+              if(!TC.closing && fineAssets && typeof fineAssets.update==='function'){
+                if(!squareContext){squareContext=createSquare(bjGroup,matBank,gltfLoader,renderer);}
+                if(squareContext){squareContext.visible=true;squareContext.userData.apronCount=squareContext.userData.setAprons(true);}
+                for(const __id of ['fc_joint','fc_taihe','fc_shenwumen']){
+                  if(TC.closing) break;
+                  const __s=SHOTS.find(s=>s.id===__id); if(!__s) continue;
+                  camera.position.set(__s.pos[0],__s.pos[1],__s.pos[2]);
+                  controls.target.set(__s.target[0],__s.target[1],__s.target[2]);
+                  camera.lookAt(controls.target); camera.updateMatrixWorld(); camera.matrixWorldInverse.copy(camera.matrixWorld).invert(); __moved=true;
+                  palaceShot = currentMode === 'beijing' && !__s.modern && !outsidePalace.has(__s.id);
+                  const __eye=camera.position.clone();__eye.y/=bjGroup.scale.y;
+                  try{updateWillows?.(0,__eye);}catch(_){}
+                  try{adjustLOD?.(__eye);}catch(_){}
+                  try{cullCells?.(performance.now());}catch(_){}
+                  try{if(squareContext?.visible)gateTick?.(0,__eye);}catch(_){}
+                  matBank.updateTileRows(__eye,canvas.height,true);
+                  try{skyEnv.update(0,camera,controls.target,currentMode,false,!palaceShot);}catch(_){}
+                  try{palaceCraft.update(camera,currentMode==='beijing'&&palaceShot);}catch(_){}
+                  fineAssets.update(camera,currentMode,canvas.height,false,false);
+                  if(composer) composer.render(); else renderer.render(scene,camera);
+                }
+              }
+            }catch(_){
+            }finally{
+              palaceShot=__ps;
+              camera.position.copy(__sv.p);camera.quaternion.copy(__sv.q);controls.target.copy(__sv.t);camera.updateMatrixWorld();camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+              try{const __eye=camera.position.clone();__eye.y/=bjGroup.scale.y;updateWillows?.(0,__eye);adjustLOD?.(__eye);cullCells?.(performance.now());if(squareContext?.visible)gateTick?.(0,__eye);matBank.updateTileRows(__eye,canvas.height,true);skyEnv.update(0,camera,controls.target,currentMode,false,true);palaceCraft.update(camera,false);}catch(_){}
+              try{fineAssets.update(camera,currentMode,canvas.height,false,false)}catch(_){}
+              if(!TC.closing){TC.markShadowDirty?.();TC.wake?.(640);}
+            }
+          }
           // Avoid retaining decoder scratch heaps during shader compilation and texture upload.
           // The parsed models, original texture dimensions and all cache entries stay intact.
           if(BJ&&!IS_FAST){
@@ -1262,9 +1323,10 @@ window.__TWIN_CITIES__ = {
     try { renderer.compile(scene, camera); } catch (_) {}
     TC.markShadowDirty?.(); TC.wake?.(640);
   },
-  __setOcc: v => { __occForce = v; wake(1500); },
   __sqVis: (name, v) => { const c = squareContext?.getObjectByName(name); if (c) { c.visible = v; wake(1500); } },
   __sqList: () => squareContext ? squareContext.children.map(c => c.name) : [],
+  // 兼容旧测试脚本：R28 已移除广场启发式隐藏，开关不再改变显隐。
+  __setOcc: () => {},
   switchMode: (m) => switchWorldMode(m, null, false, false),
   selectShot: (id, instant = false) => selectShot(id, false, instant),
   setCam: (pos, target) => flyTo(pos, target, 0.0, true),
@@ -1376,7 +1438,6 @@ window.__TWIN_CITIES__ = {
 // ---------- 9. ANIMATION LOOP + LIVE FPS METER ----------
 const clock = new THREE.Clock();
 const __freezeTime = /[?&]freeze=1/.test(location.search);
-let __occForce = null;
 let fpsFrames = 0, fpsAccum = 0;
 const fpsBadge = document.getElementById('fps-badge');
 
@@ -1546,25 +1607,8 @@ function animate() {
   localEye.copy(camera.position);
   localEye.y /= bjGroup.scale.y;
 
-  const __occOn = __occForce === null ? !new URLSearchParams(location.search).has('occ0') : __occForce;
- if(BJ && (IS_BAKED || HIGH) && currentMode === 'beijing' && squareContext) {
-   // 宫城内部低机位（z<980、眼高<70m）时，逐子项隐藏被宫墙完全挡住的现代广场构件：
-   // 天安门现代加饰/毛主席纪念堂/地下通道口不可见；东侧墙外机位保留国家博物馆，西侧墙外保留人民大会堂；
-   // 已合批的 merged:* 与广场地面/纪念碑保持可见，避免任何可见像素变化。
-   const inPalace = __occOn && localEye.y < 70 && localEye.z < 980;
-   const hideAll = inPalace && Math.abs(localEye.x) < 380;
-   if (squareContext.visible === hideAll) squareContext.visible = !hideAll;
-   for (const c of squareContext.children) {
-     let hide = false;
-     if (inPalace && !hideAll) {
-       const n = c.name || '';
-       if (n === 'Tiananmen · present day' || n === 'sq_memorial_zhengyang' || n === 'Subway_WC_forecourt' || n.startsWith('socket_')) hide = true;
-       else if (n === 'sq_national_museum') hide = localEye.x < 380;
-       else if (n === 'sq_great_hall') hide = localEye.x > -380;
-     }
-     if (c.visible === hide) c.visible = !hide;
-   }
- }
+  // R28：移除 R27 按相机坐标整体隐藏广场对象的启发式规则（自由视角高机位会误藏纪念碑/国博/大会堂，
+  // 且会覆写子项原始显隐）；广场对象一律按正常视锥裁剪绘制，画质与 R26 一致，ultra 不再受影响。
  if(BJ){__mark('willows',()=>updateWillows?.(elapsed,localEye));__mark('adjustLOD',()=>adjustLOD(localEye));__mark('cullCells',()=>cullCells(now));if(squareContext?.visible)__mark('gateTick',()=>gateTick(elapsed,localEye))}
   const palaceDetail = (QUALITY_TIER === 'ultra' || IS_BAKED) && currentMode === 'beijing' && palaceShot;
   __mark('setPalaceDetail',()=>matBank.setPalaceDetail(palaceDetail));
@@ -1587,10 +1631,12 @@ function animate() {
   thermal.update(elapsed);
   updatePins();
 
-  if(renderer.shadowMap.enabled&&!IS_BAKED&&(now>TC.nextSun||TC.sunKey!==currentMood||TC.sunFrame!==dirtyUntil)){
-     renderer.shadowMap.needsUpdate=true;TC.nextSun=now+1800;TC.sunFrame=dirtyUntil;TC.sunKey=currentMood
+  // R28：平行光阴影图与相机位置无关，拖动/转场时无需逐帧重绘（旧规则因 wake() 每帧改动 dirtyUntil 导致整张场景
+  // 阴影每帧多画一遍，均衡/最高档白白损失约一半绘制调用）。改为：显式标脏、昼夜切换时立即更新，其余最多 1.8s 一次。
+  if(renderer.shadowMap.enabled){
+    if(IS_BAKED){if(TC.shadowDirty||TC.sunKey!==currentMood){TC.shadowDirty=false;TC.sunKey=currentMood;renderer.shadowMap.needsUpdate=true}}
+    else if(TC.shadowDirty||TC.sunKey!==currentMood||now>TC.nextSun){TC.shadowDirty=false;renderer.shadowMap.needsUpdate=true;TC.nextSun=now+1800;TC.sunKey=currentMood}
   }
-  if(IS_BAKED && TC.shadowDirty){TC.shadowDirty=false;renderer.shadowMap.needsUpdate=true}
   if(__pfOn)__lastDraws=[];
   renderer.info.autoReset=false;renderer.info.reset();
   __mark('render',()=>{if (composer) composer.render(); else renderer.render(scene, camera);});
@@ -1605,6 +1651,8 @@ function animate() {
   }
 }
 animate();
+
+
 
 
 

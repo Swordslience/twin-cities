@@ -71,9 +71,9 @@ function paint(groups,hits){
  for(const [label,paths] of Object.entries(groups)){
  const bytes=paths.reduce((n,p)=>n+size(p),0);
  let done=0;for(const p of paths)done+=hits.has(key(p))?size(p):Math.min(partial.get(p)||0,size(p));
- total+=bytes;loaded+=done;const row=document.createElement('div');row.innerHTML='<span>'+label+'</span><small>'+(file?'本机':done>=bytes?'已齐备':done>0?mb(done):'待缓存')+'　/　'+mb(bytes)+'</small>';$('packages').append(row)
+ total+=bytes;loaded+=done;const row=document.createElement('div');row.innerHTML='<span>'+label+'</span><small>'+(file?'本机':done>=bytes?'已齐备':done>0?mb(done)+'（缺 '+Math.max(1,Math.ceil((bytes-done)/1024))+' KB）':'待缓存')+'　/　'+mb(bytes)+'</small>';$('packages').append(row)
  }
- $('status').textContent=file?'本机资源合计 '+mb(total):mb(loaded)+' / '+mb(total)+'　'+Math.round(100*loaded/total)+'%';$('storage').querySelector('progress').value=file?1:loaded/total
+ $('status').textContent=file?'本机资源合计 '+mb(total):mb(loaded)+' / '+mb(total)+'　'+Math.floor(100*loaded/total)+'%';$('storage').querySelector('progress').value=file?1:loaded/total
 }
 function schedulePaint(groups,hits){
  if(paintTimer)return;
@@ -130,7 +130,7 @@ async function download(p,c,signal,onBytes){
   if(p==='book.js'?new TextDecoder().decode(buf)!=='self.BOOK='+JSON.stringify(BOOK)+';':digest!==hash(p))throw Error('文件校验失败 '+p);
   const type=p.endsWith('.js')?'text/javascript':p.endsWith('.css')?'text/css':p.endsWith('.webp')?'image/webp':'text/html';
   await c.put(key(p),new Response(buf,{headers:{'Content-Type':type+'; charset=utf-8'}}));return
- }catch(e){onBytes&&onBytes(0);if(signal.aborted)throw Error('已停止');if(e.name==='QuotaExceededError'||n>=7)throw Error(e.name==='QuotaExceededError'?e.message:'网络中断或超时 · '+p);await new Promise(r=>setTimeout(r,Math.min(800*(n+1),5000)))}
+ }catch(e){onBytes&&onBytes(0);if(signal.aborted)throw Error('已停止');if(e.name==='QuotaExceededError'||n>=7)throw Error(e.name==='QuotaExceededError'?e.message:(/^(文件校验失败|下载失败)/.test(e.message||'')?e.message:'网络中断或超时 · '+p));await new Promise(r=>setTimeout(r,Math.min(800*(n+1),5000)))}
  finally{clearTimeout(stall);signal.removeEventListener('abort',abort)}
  }
 }
