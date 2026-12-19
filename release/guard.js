@@ -8,7 +8,7 @@
  }
  {
   const params=new URLSearchParams({city,shot:q.get('shot')||''}),asked=q.get('quality');
-  if(['fast','balanced','ultra'].includes(asked))params.set('quality',asked);
+  if(['fast','balanced','ultra','baked'].includes(asked))params.set('quality',asked);
   atlas.search=params;
  }
  const link=document.createElement('a');
