@@ -687,9 +687,17 @@ MODEL_SPECS.forEach((spec) => {
               if(!TC.closing){TC.markShadowDirty?.();TC.wake?.(640);}
             }
           }
-          if(BJ && !TC.mobile && (IS_BAKED || IS_BALANCED_DESKTOP) && !TC.closing) {
+          const warmUltra=BJ&&HIGH&&!TC.mobile&&window.TCDesktopBaked;
+          if(warmUltra&&!TC.closing){
+            draco.releaseIdle();
+            if(loadStatusEl)loadStatusEl.textContent='正在准备宫城近景、树影与水面倒影…';
+            await new Promise(done=>setTimeout(done,0));
+          }
+          if(BJ && !TC.mobile && (IS_BAKED || IS_BALANCED_DESKTOP || warmUltra) && !TC.closing) {
             // R28 traces: incense/jialiang, carved fittings, pillars, willow and bracket pools.
-            const ids=IS_BAKED ? ['fc_taihe','fc_steps','fc_knocker','fc_column','fc_shenwumen','fc_boughs','fc_kaogongji','sq_memorial','fc_corner','fc_taihemen','fc_beasts','fc_axis','fc_bridge','fc_lion']
+            const ids=warmUltra ? ['fc_taihe','fc_courtyard','fc_steps','fc_eaves','fc_three_halls',
+              'fc_taihemen','fc_knocker','fc_shenwumen','fc_corner','fc_beasts','fc_column','fc_kaogongji']
+              : IS_BAKED ? ['fc_taihe','fc_steps','fc_knocker','fc_column','fc_shenwumen','fc_boughs','fc_kaogongji','sq_memorial','fc_corner','fc_taihemen','fc_beasts','fc_axis','fc_bridge','fc_lion']
               : ['fc_joint','fc_taihe','fc_shenwumen','fc_column'];
             const old={p:camera.position.clone(),q:camera.quaternion.clone(),t:controls.target.clone(),
               palace:palaceShot,detail:matBank.palaceDetail,near:camera.near,lines:kaogongji.root.visible};
@@ -714,16 +722,17 @@ MODEL_SPECS.forEach((spec) => {
                 camera.near=THREE.MathUtils.clamp(controls.getDistance()*.017,.12,48);
                 palaceShot=!shot.modern&&!outsidePalace.has(id);
                 kaogongji.root.visible=!!shot.autoKaogongji;
-                sync(IS_BAKED&&palaceShot);
+                sync((IS_BAKED||warmUltra)&&palaceShot);
                 // Depth shaders for cutout foliage, fittings and scan meshes are first
                 // requested by WebGLShadowMap, not renderer.compile(). Exercise the real pass.
-                if(IS_BAKED && renderer.shadowMap.enabled){
+                if((IS_BAKED||warmUltra) && renderer.shadowMap.enabled){
                   skyEnv.updateShadow(true,false);
                   renderer.shadowMap.needsUpdate=true;
                 }
                 treeDraw?.update(camera,bjGroup,skyEnv.shadowVolume(),skyEnv.reflecting());
                 if(composer)composer.render();else renderer.render(scene,camera);
                 stats29.prewarm++;
+                if(warmUltra && renderer.getContext().isContextLost())throw Error('最高画质预热期间上下文丢失');
               }
             } finally {
               kaogongji.root.visible=old.lines;
