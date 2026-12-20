@@ -2,6 +2,22 @@
 (()=>{
  const touch=navigator.maxTouchPoints>0||matchMedia('(pointer: coarse)').matches;
  const mobile=touch&&Math.min(innerWidth,innerHeight)<=600||/iPhone|iPod|Android.*Mobile/i.test(navigator.userAgent);
+ // Shared by the classroom cache and the chapter. No extra network probe.
+ window.TCDesktopBaked=false;
+ if(!mobile && !/iPad|Android/i.test(navigator.userAgent) && !((navigator.maxTouchPoints||0)>1 && /Macintosh/.test(navigator.userAgent))
+    && navigator.hardwareConcurrency>4 && (!navigator.deviceMemory||navigator.deviceMemory>=8)){
+   let probe;
+   try{
+     probe=document.createElement('canvas').getContext('webgl2');
+     const info=probe?.getExtension('WEBGL_debug_renderer_info');
+     const gpu=info?probe.getParameter(info.UNMASKED_RENDERER_WEBGL):'';
+     // WebGL does not expose free VRAM. Only opt in known desktop families with large textures.
+     window.TCDesktopBaked=!!(gpu && /GeForce RTX|Radeon RX (?:[67]\d{3})|Apple M[2-9]|Arc\(TM\) A[57]/i.test(gpu)
+       && !/RTX (?:2050|3050)|RX (?:6400|6500)/i.test(gpu)
+       && probe.getParameter(probe.MAX_TEXTURE_SIZE)>=8192 && probe.getExtension('EXT_color_buffer_float'));
+   }catch(_){window.TCDesktopBaked=false;}
+   finally{probe?.getExtension('WEBGL_lose_context')?.loseContext();}
+ }
  if(!mobile&&!(window.frameElement?.id==='beijing-screen'))return;
  const root=document.documentElement;
  root.classList.add('phone');

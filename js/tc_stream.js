@@ -7,10 +7,11 @@ export function districtStream(loader,wake){
  const members=root=>{let r=[];root.traverse(m=>{if(m.isMesh)r.push(m)});return r};
  let decoding=0,active=true;const waiters=[];
  async function parse(url,near=false){
-   // Acquire a decoder slot before inflating a pack, so waiters never pin decoded GLB buffers.
+   // Limit concurrent inflation on Beijing without changing the Rome queue.
+   const early=bj?null:await TC.read(url,near);
    if(decoding>=(TC.weak?1:2))await new Promise(ok=>waiters.push(ok));
    else decoding++;
-   try{const bytes=await TC.read(url,near);return await loader.parseAsync(bytes,'')}
+   try{const bytes=early??await TC.read(url,near);return await loader.parseAsync(bytes,'')}
    finally{if(waiters.length)waiters.shift()();else decoding--}
  }
  loader.load=(url,ok,progress,no)=>{

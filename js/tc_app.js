@@ -1,3 +1,4 @@
+import {createGrove} from './tc_grove.js';
 import {districtStream} from './tc_stream.js';
 import { createPalaceCraft, openCraftView } from './tc_palace_craft.js';
 import { createWillows } from './tc_willows.js';
@@ -88,7 +89,7 @@ if (!TC.mobile && !__dbgPost.has('nopost') && renderer.extensions.has("EXT_color
     composer.addPass(occlusion);
   }
   if (!__dbgPost.has('nobloom')) {
-    const bloom=new UnrealBloomPass(new THREE.Vector2(1, 1), high ? 0.15 : 0.10, 0.45, 1.65);
+    const bloom=new UnrealBloomPass(new THREE.Vector2(1, 1), (high||TC.rich) ? 0.15 : 0.10, 0.45, 1.65);
     if(BJ&&(high||IS_BAKED)){
       // Full-screen filter targets never supply scene depth. Keep MSAA, normals and scene depth intact.
       for(const t of [bloom.renderTargetBright,...bloom.renderTargetsHorizontal,...bloom.renderTargetsVertical])
@@ -235,7 +236,7 @@ const MODEL_SPECS = [
   { file: 'fc_outer_court.glb',        group: bjGroup, cast: true,  recv: true },
   { file: 'fc_inner_jingshan.glb',     group: bjGroup, cast: true,  recv: true },
   { file: 'fc_south_zuzhe.glb',        group: bjGroup, cast: true,  recv: true },
-  { file: 'fc_trees.glb',              group: bjGroup, cast: !IS_FAST && !IS_BAKED, recv: true },
+  { file: 'fc_trees.glb',              group: bjGroup, cast: !IS_FAST && (!IS_BAKED||TC.rich), recv: true },
   // Eternal City of Ancient Rome (8 Epic GLBs)
   { file: 'rm_colosseum_epic.glb',     group: rmGroup, cast: true,  recv: true },
   { file: 'rm_forum_arch_pantheon.glb',group: rmGroup, cast: true,  recv: true },
@@ -298,7 +299,7 @@ function adjustLOD(eye){
  for(const v of treeSectors.values()){
    const useNear=HIGH||IS_BAKED&&Math.hypot(eye.x-v.x,eye.z-v.z)<(TC.mobile?250:380)||eye.y<165&&Math.hypot(eye.x-v.x,eye.z-v.z)<(HIGH?288:IS_FAST?158:204);
    if(v.detail===useNear)continue;
-   if(HIGH||IS_BALANCED_DESKTOP)TC.castersChanged=true;
+   if(HIGH||IS_BALANCED_DESKTOP||TC.rich)TC.castersChanged=true;
    dirty=true;v.detail=useNear;
    for(const batch of v.full)batch.visible=useNear
  }
@@ -426,10 +427,9 @@ function cullCells(now){
 }
 
 let updateWillows;
+const treeDraw=BJ && !TC.mobile && (HIGH||TC.rich) ? createGrove() : null;
 function instantiateGrove(root) {
-  // Keep the 146 m LOD anchors on other tiers. Test subdivision only where full trees are unconditional.
-  const probe=Number(__dbgPost.get('treeSector'));
-  const sectorSize=HIGH&&!TC.mobile&&[49,73].includes(probe)?probe:146;
+  const sectorSize=146;
   const trees=[];
   const models = [];
   root.traverse(node => {
@@ -464,6 +464,10 @@ function instantiateGrove(root) {
     }
     model.traverse(part => {
       if (!part.isMesh) return;
+      if(treeDraw&&!part.material.transparent){
+        treeDraw.add(root,part,sectors,treeSectors,HIGH);
+        return;
+      }
       for (const [key,transforms] of sectors.entries()) {
         const batch = new THREE.InstancedMesh(part.geometry, part.material, transforms.length);
         transforms.forEach((transform, index) => {
@@ -471,7 +475,7 @@ function instantiateGrove(root) {
           const tone = .85 + .27 * Math.sin(transform.elements[12]*7.34 + transform.elements[14]*.56);
           batch.setColorAt(index, new THREE.Color(.60 + tone * .61, .49 + tone * .55, .56 + tone * .50));
         });
-        batch.castShadow = !IS_FAST && !IS_BAKED;
+        batch.castShadow = !IS_FAST && (!IS_BAKED||TC.rich);
         batch.receiveShadow = true;
         batch.computeBoundingSphere();
         root.add(batch);treeSectors.get(key).full.push(batch);
@@ -685,10 +689,10 @@ MODEL_SPECS.forEach((spec) => {
           }
           if(BJ && !TC.mobile && (IS_BAKED || IS_BALANCED_DESKTOP) && !TC.closing) {
             // R28 traces: incense/jialiang, carved fittings, pillars, willow and bracket pools.
-            const ids=IS_BAKED ? ['fc_taihe','fc_steps','fc_knocker','fc_column','fc_shenwumen','fc_boughs']
+            const ids=IS_BAKED ? ['fc_taihe','fc_steps','fc_knocker','fc_column','fc_shenwumen','fc_boughs','fc_kaogongji','sq_memorial','fc_corner','fc_taihemen','fc_beasts','fc_axis','fc_bridge','fc_lion']
               : ['fc_joint','fc_taihe','fc_shenwumen','fc_column'];
             const old={p:camera.position.clone(),q:camera.quaternion.clone(),t:controls.target.clone(),
-              palace:palaceShot,detail:matBank.palaceDetail,near:camera.near};
+              palace:palaceShot,detail:matBank.palaceDetail,near:camera.near,lines:kaogongji.root.visible};
             const sync=detail=>{
               camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
               const eye=camera.position.clone();eye.y/=bjGroup.scale.y;
@@ -709,15 +713,28 @@ MODEL_SPECS.forEach((spec) => {
                 camera.lookAt(controls.target);
                 camera.near=THREE.MathUtils.clamp(controls.getDistance()*.017,.12,48);
                 palaceShot=!shot.modern&&!outsidePalace.has(id);
+                kaogongji.root.visible=!!shot.autoKaogongji;
                 sync(IS_BAKED&&palaceShot);
+                // Depth shaders for cutout foliage, fittings and scan meshes are first
+                // requested by WebGLShadowMap, not renderer.compile(). Exercise the real pass.
+                if(IS_BAKED && renderer.shadowMap.enabled){
+                  skyEnv.updateShadow(true,false);
+                  renderer.shadowMap.needsUpdate=true;
+                }
+                treeDraw?.update(camera,bjGroup,skyEnv.shadowVolume(),skyEnv.reflecting());
                 if(composer)composer.render();else renderer.render(scene,camera);
                 stats29.prewarm++;
               }
             } finally {
+              kaogongji.root.visible=old.lines;
               palaceShot=old.palace;camera.position.copy(old.p);camera.quaternion.copy(old.q);
               controls.target.copy(old.t);camera.near=old.near;matBank.setPalaceDetail(old.detail);
               camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
-              if(!TC.closing){ sync(old.detail);TC.markShadowDirty(); }
+              if(!TC.closing){
+                sync(old.detail);
+                if(renderer.shadowMap.enabled)skyEnv.updateShadow(true,false);
+                TC.markShadowDirty();
+              }
             }
           }
           // Avoid retaining decoder scratch heaps during shader compilation and texture upload.
@@ -727,7 +744,7 @@ MODEL_SPECS.forEach((spec) => {
             await new Promise(done=>setTimeout(done,0));
           }
           if(TC.closing)return;
-          if(HIGH && BJ && !TC.mobile)skyEnv.primeLamps(camera);
+          if((HIGH||TC.rich) && BJ && !TC.mobile)skyEnv.primeLamps(camera);
           if(loadStatusEl)loadStatusEl.textContent='模型已就绪，正在绘制首帧…';if(loadBarEl)loadBarEl.style.width='100%';
           ready=true;wake(900);
           // Reserve the not-yet-opened study objects only AFTER the first frame is on screen,
@@ -1416,7 +1433,7 @@ window.__TWIN_CITIES__ = {
   tier: QUALITY_TIER,
   baked: IS_BAKED,
   markShadowDirty: TC.markShadowDirty,
-  stats29: ()=>({...stats29,nightLights:skyEnv.activeLamps()}),
+  stats29: ()=>({...stats29,rich:!!TC.rich,nightLights:skyEnv.activeLamps()}),
   prof: ()=>{const out={};for(const k in __pf){const p=__pf[k];out[k]={n:p.n,avg:+(p.sum/p.n).toFixed(2),max:+p.max.toFixed(1)}}return out},
   profReset: ()=>{for(const k in __pf)delete __pf[k]},
   drawStats: (top = 20) => {
@@ -1615,7 +1632,13 @@ if(__pfOn){
       let root=obj;while(root.parent&&root.parent!==bjGroup&&root.parent!==scene&&root.parent!==squareContext)root=root.parent;
       __lastDraws.push({name:obj.name||'',root:root?.userData?.__file||root?.name||'',mat:mat?.name||mat?.type||'',tris:Math.round(drawn/3)*cnt,cnt});
     }catch(e){}
-    return __origRBD(cam,sc,geo,mat,obj,group);
+    const n=renderer.info.programs.length;
+    const result=__origRBD(cam,sc,geo,mat,obj,group);
+    if(ready && renderer.info.programs.length!==n){
+      const extra=stats29.newPrograms??=[];
+      if(extra.length<120)extra.push([currentShotId,obj.name,mat.name||mat.type,renderer.info.programs.length]);
+    }
+    return result;
   };
 }
 function __mark(k, fn) {
@@ -1630,7 +1653,7 @@ let lastGateMood='',lastGateTime=-1,lastBeds,gateInFrame=false;
 function gateTick(time,eye){
  const beds=eye.y<115&&Math.abs(eye.z-1100)<390;
  const visible=beds&&(emphasize||clipper.intersectsBox(towerFlags)||clipper.intersectsBox(plazaFlag));
- const cadence=TC.mobile?1/11:HIGH?1/48:IS_BAKED?1/8:TC.weak||IS_FAST?1/13:1/25;
+ const cadence=TC.mobile?1/11:(HIGH||TC.rich)?1/48:IS_BAKED?1/8:TC.weak||IS_FAST?1/13:1/25;
  // Propagate lighting and planting transitions even outside the camera frustum.
  if(lastGateMood!==currentMood||lastBeds!==beds||visible&&(!gateInFrame||time-lastGateTime>=cadence)){
    squareContext.userData.updateGate(time,currentMood,eye);lastGateTime=time;
@@ -1719,6 +1742,7 @@ function animate() {
       renderer.shadowMap.needsUpdate=true;stats29.shadows++;
     }
   }
+  treeDraw?.update(camera,bjGroup,skyEnv.shadowVolume(),skyEnv.reflecting());
   if(__pfOn)__lastDraws=[];
   renderer.info.autoReset=false;renderer.info.reset();
   __mark('render',()=>{if (composer) composer.render(); else renderer.render(scene, camera);});

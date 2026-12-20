@@ -99,7 +99,7 @@ export function createSquare(parent, bank, gltfLoader, renderer) {
     });
     for(const tex of surfaces){
       const img=tex.image,limit=TC.mobile?1024:(img.width>4600 || bank.tier!=='ultra' && model.name!=='sq_plaza_monument' || bank.tier==='baked') ? 2048 : (isFast?1024:bank.tier==='balanced'?2048:4096);
-      if((TC.mobile || bank.tier!=='ultra') &&img.width>limit && typeof ImageBitmap!=='undefined' && img instanceof ImageBitmap){
+      if(!TC.rich && (TC.mobile || bank.tier!=='ultra') &&img.width>limit && typeof ImageBitmap!=='undefined' && img instanceof ImageBitmap){
         try{
           const scaled=await createImageBitmap(img,{resizeWidth:limit,resizeHeight:Math.round(limit*img.height/img.width),resizeQuality:'high',colorSpaceConversion:'none',premultiplyAlpha:'none'});
           tex.image=scaled;tex.needsUpdate=true;img.close();
@@ -109,7 +109,7 @@ export function createSquare(parent, bank, gltfLoader, renderer) {
       await pause();
     }
   }
-  const lanes=Array.from({length:TC.weak?1:2},()=>Promise.resolve());let laneIndex=0;
+  const lanes=Array.from({length:TC.weak||TC.rich?1:2},()=>Promise.resolve());let laneIndex=0;
   function schedule(load){
     const j=laneIndex++%lanes.length;const task=lanes[j].then(load);
     lanes[j]=task.then(pause,pause);
@@ -161,7 +161,7 @@ export function createSquare(parent, bank, gltfLoader, renderer) {
       if(!obj.isMesh) return;
       obj.castShadow=!isFast;
       obj.receiveShadow=true;
-      if (baked) {
+      if (baked && !TC.rich) {
         const src=obj.material;
         if (id==='stoneguardian') {
           obj.material=new THREE.MeshLambertMaterial({map:src.map||null, color:new THREE.Color(0xf2e2c8), vertexColors:!!src.vertexColors, side:src.side, alphaTest:src.alphaTest||0});

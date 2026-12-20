@@ -126,6 +126,7 @@ export function applyBakedSquareFinish(bank, mats) {
   const mineral = bank.materials.mat_bj_hanbaiyu?.map || bank.materials.mat_bj_ashlar?.map;
   if (!mineral) return;
   for (const [name, mat] of Object.entries(mats)) {
+    if(TC.rich && name.startsWith('mat_sq_sculpt_'))continue;
     if (!mat || mat.isMeshBasicMaterial || mat.toneMapped === false) continue;
     const flags = mat.userData && mat.userData.sqFlags;
     if (!flags) continue;

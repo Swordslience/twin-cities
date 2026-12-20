@@ -92,6 +92,15 @@ for(const city of ['beijing','rome']){
   console.log(city,tier,Math.round([...ids].flatMap(k=>map[k].parts).reduce((s,a)=>s+a[1],0)/1e4)/100,'MB');
  }
 }
+// R29 desktop archive references existing, hash-addressed ultra models. Never copy pack bytes.
+const desktop=uploads['beijing-baked'],ultra=uploads['beijing-ultra'];
+if(desktop&&ultra){
+  const base={...desktop.base};
+  for(const [file,key] of Object.entries(ultra.base)){
+    if(file.startsWith('assets/fine/')||file.endsWith('/sq_memorial_zhengyang.glb'))base[file]=key;
+  }
+  uploads['beijing-baked-hd']={...desktop,base};
+}
 fs.writeFileSync('files.json',JSON.stringify({map,uploads}));
 
 

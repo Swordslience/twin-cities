@@ -582,7 +582,7 @@ function drum(fine){
 // Small irregularities fixed to local wood/stone coordinates. All five
 // material families reuse local images already resident in the bank.
 function finish(bank,family,tier){
-  if(tier==='baked'){
+  if(tier==='baked' && !TC.rich){
     const color=family==='stone'?0xf3ece0:family==='metal'?0xffd27a:0xffffff;
     return new T.MeshLambertMaterial({vertexColors:true,color});
   }
@@ -758,7 +758,7 @@ function prepareSurfaces(bank,tier) {
 
 export function createPalaceCraft(group,bank,tier) {
   const baked=tier==='baked';
-  if(!baked)bank.roundel=roundel(bank);
+  if(!baked||TC.rich)bank.roundel=roundel(bank);
   dressAxis(bank,tier);
   if(!baked)prepareSurfaces(bank,tier);
   const root=new T.Group();
@@ -772,9 +772,9 @@ export function createPalaceCraft(group,bank,tier) {
   const matrix=new T.Matrix4(),frustum=new T.Frustum(),bound=new T.Sphere();
   const last=new T.Matrix4();
   let changed=true, lastScale=0;
-  const tileMaterial=baked?new T.MeshPhongMaterial({vertexColors:true,specular:0x3a2c14,shininess:24}):new T.MeshStandardMaterial({vertexColors:true,roughness:.45,metalness:.04,envMapIntensity:.89});
+  const tileMaterial=baked&&!TC.rich?new T.MeshPhongMaterial({vertexColors:true,specular:0x3a2c14,shininess:24}):new T.MeshStandardMaterial({vertexColors:true,roughness:.45,metalness:.04,envMapIntensity:.89});
   // Weathering follows the whole run rather than repeating at every joint.
-  if(!baked)tileMaterial.onBeforeCompile=shader=>{
+  if(!baked||TC.rich)tileMaterial.onBeforeCompile=shader=>{
     shader.uniforms.uKiln={value:bank.materials.mat_bj_plinth.map};
     shader.vertexShader='varying vec3 vKiln;\n'+shader.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\n vKiln=(instanceMatrix*vec4(position,1.)).xyz;');

@@ -334,7 +334,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
   // A single horizontal surface spans the moat and both rivers under the cut-out ground.
   const normals = new THREE.TextureLoader().load('assets/textures/waternormals.jpg');
   normals.wrapS = normals.wrapT = THREE.RepeatWrapping;
-  const size = tier === 'ultra' ? 1024 : (tier === 'fast' || TC.mobile ? 320 : 512);
+  const size = tier === 'ultra' || TC.rich ? 1024 : (tier === 'fast' || TC.mobile ? 320 : 512);
   const waterGeometry = new THREE.PlaneGeometry(900, 1680);
   const canal = new Water(waterGeometry, {
     textureWidth: size, textureHeight: size, waterNormals: normals,
@@ -517,7 +517,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
 
   // Per-city warm torch/lantern accent lights
   const accentLights = [];
-  if (tier !== 'fast' && tier !== 'baked') {
+  if (tier !== 'fast' && (tier !== 'baked'||TC.rich)) {
     const rmPts = [
       [  1.0, -3.6, 74.0, 0xff842a, 36.0, 26.0],
       [  1.0, -3.6, 58.0, 0xff7820, 26.0, 24.0],
@@ -593,7 +593,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
       const mul = a.isSewer ? (m.sewerTorchIntensity / 30.0) : m.emissiveFactor * 0.78;
       a.strength = a.base * (a.palace && m !== MOODS.night ? 0 : mul);
       a.light.intensity = a.strength;
-      if(a.palace && TC.bj && tier==='ultra' && !TC.mobile)a.light.visible=a.strength!==0;
+      if(a.palace && TC.bj && (tier==='ultra'||TC.rich) && !TC.mobile)a.light.visible=a.strength!==0;
     });
     if (matBank) matBank.setMoodEmissive(m.emissiveFactor);
   }
@@ -723,6 +723,13 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
   }
 
   return { applyMood, setCompareModeVisual, update, daylightReady, updateShadow,
+    reflecting:()=>canal.visible,
+    shadowVolume(){
+      if(!sunLight.castShadow || !renderer.shadowMap.enabled || !renderer.shadowMap.needsUpdate)return null;
+      sunLight.updateMatrixWorld(true);sunLight.target.updateMatrixWorld(true);
+      sunLight.shadow.updateMatrices(sunLight);
+      return sunLight.shadow.getFrustum();
+    },
     primeLamps(camera){
       // Three collects lights synchronously in compile(). Never expose the night rig to a live frame.
       const lamps=accentLights.filter(a=>a.palace).map(a=>a.light);

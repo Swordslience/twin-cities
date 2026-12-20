@@ -11,6 +11,10 @@ for(const {id,mode} of shots){
  if(fs.existsSync(from))await sharp(from).resize({width:1920,withoutEnlargement:true}).webp({quality:88,effort:5}).toFile(dest);
  else if(fs.existsSync('site/atlas/view/'+id+'.webp'))fs.copyFileSync('site/atlas/view/'+id+'.webp',dest)
  else if(!fs.existsSync(dest))throw Error('缺少图览 '+id);
+ if(mode==='beijing'){
+   const {width,height}=await sharp(dest).metadata();
+   if(width<1920||height<1080)throw Error('高清图览缺失或尺寸不足 '+id);
+ }
 }
 const core=['index.html','shared/portal.js','shared/reader.css','shared/boot.js','shared/index.js','shared/stage.js','shared/chapters.js','shared/cinema.css','atlas/index.html','compare/index.html'];
 const checksum=data=>createHash('sha256').update(data).digest('hex');

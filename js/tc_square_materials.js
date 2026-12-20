@@ -299,6 +299,7 @@ export function createSquareMaterials(bank) {
   // === baked: 广场剩余 PBR 材质降为 Lambert/Phong，保留贴图与透明裁切 ===
   if (bank.tier === 'baked') {
     for (const k of Object.keys(sqMats)) {
+      if(TC.rich && k.startsWith('mat_sq_sculpt_'))continue;
       const src = sqMats[k];
       if (!src || !(src.isMeshStandardMaterial || src.isMeshPhysicalMaterial || src.isMeshPhongMaterial)) continue;
       if (k === 'mat_sq_plaza_granite') src.color.multiply(new THREE.Color(1.32, 1.34, 1.49));
@@ -336,7 +337,7 @@ export function createSquareMaterials(bank) {
         const relief = sqMats[oldMat.name];
         oldMat.map.anisotropy = aniso;
         relief.map = oldMat.map;
-        if (!isFast) {
+        if (!isFast||TC.rich) {
           relief.bumpMap = relief.map;
           relief.bumpScale = /_(e1|n2_center)$/.test(oldMat.name) ? .014 : .016;
         }

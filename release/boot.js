@@ -1,6 +1,8 @@
 (async()=>{'use strict';TCGuard.booting=true;
 const $=id=>document.getElementById(id),q=new URLSearchParams(location.search),city=document.body.dataset.chapter,bj=city==='beijing';
 const mobile=bj&&!!window.TCPhone;
+const hdBaked=bj&&!mobile&&window.TCDesktopBaked&&!!TC_INDEX.uploads['beijing-baked-hd'];
+const editionKey=t=>city+'-'+t+(t==='baked'&&hdBaked?'-hd':'');
 const known=['fast','balanced','ultra','baked'].filter(t=>TC_INDEX.uploads[city+'-'+t]),fixed=known.length===1;
 const root=new URL('../',location.href).href;
 let stored=[];
@@ -10,7 +12,7 @@ async function checkEditions(){
  const cc=await caches.open('twin17@'+root+'|objects'),sets=await caches.open('twin17@'+root+'|sets');
  const present=new Set((await cc.keys()).map(r=>r.url)),avail=[];
  for(const t of known){
-  let r=await sets.match(root+'.sets/'+city+'-'+t);
+  let r=await sets.match(root+'.sets/'+editionKey(t));
   if(!r)continue;
   const paths=await r.json();
   if(paths.every(url=>present.has(url))&&Object.values(TCGuard.hashes).every(h=>paths.includes(root+'.cached/'+h)))avail.push(t)
@@ -27,7 +29,7 @@ const TIERS={
  fast:{icon:'⚡',name:'轻量模式',tag:'旧电脑 / 省流',desc:'只保留必需模型，打开最快，适合老旧设备或临时网络。'}
 };
 function tierMB(t){
- const f=TC_INDEX.uploads[city+'-'+t];if(!f)return 0;
+ const f=TC_INDEX.uploads[editionKey(t)];if(!f)return 0;
  const ids=[...f.start.map(g=>g.id),...Object.values(f.base),...Object.values(f.near),f.sky?.id];
  let n=0;for(const id of new Set(ids))if(id&&TC_INDEX.map[id])for(const p of TC_INDEX.map[id].parts)n+=p[1];
  return Math.round(n/1e6);
@@ -88,7 +90,8 @@ function choose(offlineEmpty){
  intro.innerHTML=`<div class="tc-kicker">双城纪 · ${label}</div><h2>先选一档画质再进入</h2><p class="tc-lead">${lead}</p>`;
  const grid=document.createElement('div');grid.className='tc-grid';
  for(const t of order){
-  const info=TIERS[t],mb=tierMB(t),cached=have.has(t);
+  const info=t==='baked'&&hdBaked ? {...TIERS.baked,tag:'桌面高清 · 原尺寸浮雕',desc:'保留宫城烘焙贴图，使用高清近景、纪念堂雕塑和实时水面倒影。'} : TIERS[t];
+  const mb=tierMB(t),cached=have.has(t);
   const b=document.createElement('button');b.type='button';b.className='tc-card'+(t==='ultra'?' tc-main':t==='baked'?' tc-baked-main':'');b.dataset.tier=t;
   const badge=t==='ultra'?'桌面顶配 · 不压缩画质':t==='baked'?'低配高清 · 主推':t==='balanced'?'标准备用':'最轻最快';
   b.innerHTML=`<span class="tc-badge">${info.icon} ${badge}</span><h3>${info.name}</h3><span class="tc-tag">${info.tag}</span><p>${info.desc}</p><span class="tc-meta"><span>首次传输约 ${mb} MB${cached?' · <b>已缓存</b>':''}</span><span class="tc-go">选这一档 →</span></span>`;
@@ -110,7 +113,7 @@ if(!fixed&&!navigator.onLine&&location.protocol!=='file:'){
  if(!stored.includes(quality)){choose(!stored.length);return}
 }
 // A tier without gzip can start on browsers that have WebGL 2 but no decompressor.
-const files=TC_INDEX.uploads[city+'-'+quality];
+const files=TC_INDEX.uploads[editionKey(quality)];
 // Phones on balanced keep the full scene geometry but use the light 512px PBR
 // surface set from the fast edition: the balanced 1024/1152px maps decode to
 // hundreds of MB of GPU textures and get the Safari tab killed on iPhone.
@@ -207,7 +210,7 @@ async function complete(){
  const worker=async()=>{while(todo.length){const id=todo.shift();if(!reserve.has(id))reserve.set(id,await get(id))}};
  await Promise.allSettled([worker(),worker(),worker()])
 }
-window.TC={complete,mobile,enableAudio,firstFrame,city,bj,quality,weak,fixed,choices,files,receive,toURL,register,fail,fallback,
+window.TC={rich:hdBaked&&quality==='baked',complete,mobile,enableAudio,firstFrame,city,bj,quality,weak,fixed,choices,files,receive,toURL,register,fail,fallback,
  read:(path,near=false)=>{const id=(near?files.near:files.base)[key(path)];if(!id)throw Error('缺少模型 '+path);used.add(id);return reserve.has(id)?Promise.resolve(reserve.get(id)):get(id)},
  status:()=>({bytes:received,pending:pending.size})};
 $('cinema-canvas').addEventListener('webglcontextlost',e=>{e.preventDefault();if(!window.TC.closing)fail(Error('图形上下文丢失'))});

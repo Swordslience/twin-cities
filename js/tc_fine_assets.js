@@ -11,7 +11,7 @@ const view = new THREE.Frustum();
 const clip = new THREE.Matrix4();
 
 function materialFor(id, source, level, quality) {
-  if (quality === 'baked') {
+  if (quality === 'baked' && !(TC.rich && level===2)) {
     let color = source.color ? source.color.clone() : new THREE.Color(0xffffff);
     let side = (id === 'tree' || id === 'trunk') ? THREE.DoubleSide : (source.side || THREE.FrontSide);
     const map = source.map || null;
@@ -146,7 +146,7 @@ export function createFineAssets(group, loader, quality) {
       const mat = materialFor(id,src.material,level,quality);
       const batch = new THREE.InstancedMesh(src.geometry,mat,kinds.get(id).length);
       batch.name = key;
-      batch.castShadow = quality==='baked' ? ['chiwen','lion','urn','incense','crane','tortoise'].includes(id) : (!fast || id !== 'tree');
+      batch.castShadow = quality==='baked' && !TC.rich ? ['chiwen','lion','urn','incense','crane','tortoise'].includes(id) : (!fast || id !== 'tree');
       batch.receiveShadow = true;
       batch.count = 0;
       batch.visible = false;
@@ -182,7 +182,7 @@ export function createFineAssets(group, loader, quality) {
         reflected.castShadow = reflected.receiveShadow = true;
         root.add(reflected);
       }
-      const detail = quality === 'ultra' ? bronzeFinish(id, src.material, level) : null;
+      const detail = (quality === 'ultra' || TC.rich) ? bronzeFinish(id, src.material, level) : null;
       if (detail && detailActive) {
         batch.material = detail;
         if (reflected) reflected.material = detail;
