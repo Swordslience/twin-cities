@@ -767,6 +767,15 @@ MODEL_SPECS.forEach((spec) => {
             const target=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),mip=renderer.getActiveMipmapLevel();
             try{
               if(composer)renderer.setRenderTarget(composer.readBuffer);
+              // The aerial opening uses the base palace materials. A first night visit
+              // inside the palace also needs the close-up material set.
+              if(warmUltra){
+                const detail=matBank.palaceDetail;
+                try{
+                  matBank.setPalaceDetail(!detail);
+                  skyEnv.primeLamps(camera);
+                }finally{matBank.setPalaceDetail(detail);}
+              }
               skyEnv.primeLamps(camera);
             }finally{
               renderer.setRenderTarget(target,face,mip);
