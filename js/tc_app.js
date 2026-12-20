@@ -713,14 +713,22 @@ MODEL_SPECS.forEach((spec) => {
               fineAssets.update(camera,currentMode,canvas.height,false,detail);
             };
             try {
-              for(const id of ids){
-                const shot=SHOTS.find(s=>s.id===id);
+              const views=ids.map(id=>SHOTS.find(s=>s.id===id));
+              // During a flight the middle-distance bronze and drip-edge batches can use
+              // programs absent from both endpoints. These poses never enter the tour.
+              if(IS_BAKED && TC.rich)views.push(
+                {pos:[0,8,431],target:[0,3,334]},
+                {pos:[-359,24,443],target:[-359,15,471.145]},
+                {pos:[-21,7,232],target:[-21,1,171],modern:true},
+                {pos:[-16,12,137],target:[-16,10,119],modern:true}
+              );
+              for(const shot of views){
                 if(TC.closing)break;
                 if(!shot)continue;
                 camera.position.fromArray(shot.pos);controls.target.fromArray(shot.target);
                 camera.lookAt(controls.target);
                 camera.near=THREE.MathUtils.clamp(controls.getDistance()*.017,.12,48);
-                palaceShot=!shot.modern&&!outsidePalace.has(id);
+                palaceShot=!shot.modern&&!outsidePalace.has(shot.id);
                 kaogongji.root.visible=!!shot.autoKaogongji;
                 sync((IS_BAKED||warmUltra)&&palaceShot);
                 // Depth shaders for cutout foliage, fittings and scan meshes are first
@@ -753,7 +761,17 @@ MODEL_SPECS.forEach((spec) => {
             await new Promise(done=>setTimeout(done,0));
           }
           if(TC.closing)return;
-          if((HIGH||TC.rich) && BJ && !TC.mobile)skyEnv.primeLamps(camera);
+          if((HIGH||TC.rich) && BJ && !TC.mobile){
+            // RenderPass draws linear colour into the composer's buffer. Compiling against
+            // the screen would cache different tone mapping and output-colour programs.
+            const target=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),mip=renderer.getActiveMipmapLevel();
+            try{
+              if(composer)renderer.setRenderTarget(composer.readBuffer);
+              skyEnv.primeLamps(camera);
+            }finally{
+              renderer.setRenderTarget(target,face,mip);
+            }
+          }
           if(loadStatusEl)loadStatusEl.textContent='模型已就绪，正在绘制首帧…';if(loadBarEl)loadBarEl.style.width='100%';
           ready=true;wake(900);
           // Reserve the not-yet-opened study objects only AFTER the first frame is on screen,
