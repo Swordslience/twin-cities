@@ -344,7 +344,7 @@ export function createFineAssets(group, loader, quality) {
         if (TC.closing) return;
       }
       if (any && !TC.closing) {
-        if (TC.warmFine) TC.warmFine();
+        if (TC.warmFine && !TC.closing && !TC.loadingWarmup) TC.warmFine();
         else { TC.markShadowDirty?.(); TC.wake?.(640); }
       }
     })();

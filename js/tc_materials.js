@@ -903,7 +903,9 @@ export class TwinCitiesMaterialBank {
       : THREE.MathUtils.clamp(viewportHeight * .128, 68, 172);
     for (const mesh of this.tileRows) {
       const box = mesh.geometry.boundingBox;
-      mesh.visible = beijing && box.distanceToPoint(eye) < limit;
+      const visible=beijing && box.distanceToPoint(eye)<limit;
+      if(mesh.visible!==visible && mesh.castShadow)TC.castersChanged=true;
+      mesh.visible=visible;
     }
   }
 

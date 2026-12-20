@@ -450,9 +450,28 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
   const stillWater = new THREE.Mesh(waterGeometry, tier === 'baked' ? createBakedBeijingWater() : new THREE.MeshStandardMaterial({
     color: 0x335c58, roughness: .31, metalness: .22, envMapIntensity: .8,
   }));
+  // Bounding boxes of openings in BOTH decoded fc_base_moat flagstone meshes.
+  // Pad beyond the quantisation error and include the cut stair aprons near the south edge.
+  const wetBounds=[
+    [-445,-392,-547,547],[392,445,-547,547],[-445,445,-547,-495],[-445,445,495,547],
+    [-102,102,365,412],[-240,240,1081,1120],[-450,450,1098,1126]
+  ].map(([l,r,n,s])=>new THREE.Box3(new THREE.Vector3(l-3,-1.6,n-3),new THREE.Vector3(r+3,.2,s+3)));
+  const waterClip=new THREE.Frustum(), vp=new THREE.Matrix4();
+  function waterMayShow(camera){
+    // At ground level the camera near plane can slice through paving. Fail open.
+    if(!tracked || !['ultra','baked'].includes(tier) || bjGroup.scale.y!==1 ||
+       camera.position.y<=camera.near*1.6+.3 || !camera.isPerspectiveCamera)return true;
+    vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(bjGroup.matrixWorld);
+    waterClip.setFromProjectionMatrix(vp);
+    for(const bounds of wetBounds)if(waterClip.intersectsBox(bounds))return true;
+    return false;
+  }
   const mirror = canal.onBeforeRender;
   canal.onBeforeRender = function(renderer, scene, camera) {
-    if (!scene.overrideMaterial) mirror.call(this, renderer, scene, camera);
+    if(scene.overrideMaterial)return;
+    if(!waterMayShow(camera)){TC.renderStats.skip++;return;}
+    TC.renderStats.mirror++;
+    mirror.call(this, renderer, scene, camera);
   };
   for (const surface of [canal, stillWater]) {
     surface.rotation.x = -Math.PI / 2;
@@ -574,6 +593,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
       const mul = a.isSewer ? (m.sewerTorchIntensity / 30.0) : m.emissiveFactor * 0.78;
       a.strength = a.base * (a.palace && m !== MOODS.night ? 0 : mul);
       a.light.intensity = a.strength;
+      if(a.palace && TC.bj && tier==='ultra' && !TC.mobile)a.light.visible=a.strength!==0;
     });
     if (matBank) matBank.setMoodEmissive(m.emissiveFactor);
   }
@@ -583,7 +603,27 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
   }
 
   let lastRig = '';
-  let lastBakedShadowKey = '', bakedShadowPending = false;
+  // Keep projection, light transform and normal bias coherent with the cached shadow.
+  const tracked=TC.bj&&!TC.mobile&&tier!=='fast';
+  const candidate=new THREE.Vector3(), cached=new THREE.Vector3();
+  let nextSpan=0, lastSpan=0, lastScale=0;
+  function commitShadow(span,center,palace) {
+    const sc=sunLight.shadow.camera;
+    sunLight.shadow.normalBias=palace?Math.min(.205,.012+.074*span/530):.04;
+    sc.left=sc.bottom=-span;sc.right=sc.top=span;sc.far=span*5+250;sc.updateProjectionMatrix();
+    sunLight.target.position.copy(center);
+    sunLight.position.copy(center).addScaledVector(lightDirection,2.4*span+100);
+    cached.copy(center);lastSpan=span;lastScale=bjGroup.scale.y;
+  }
+  function updateShadow(force,moving){
+    if(!nextSpan)return !!force;
+    const shift=candidate.distanceToSquared(cached),delta=Math.abs(nextSpan-lastSpan);
+    // Hysteresis while moving. Recenter once on release at the exact texel-snapped position.
+    const uncovered=shift>(lastSpan*.55)**2 || nextSpan>lastSpan*1.65 || nextSpan<lastSpan*.52;
+    if(!(force || lastScale!==bjGroup.scale.y || (moving ? (tier==='ultra'&&uncovered) :
+      TC.castersChanged || shift>1e-8 || delta>1e-5)))return false;
+    commitShadow(nextSpan,candidate,true);TC.castersChanged=false;return true;
+  }
   function update(elapsed, camera, target, mode, palaceDetail = false, modern = false) {
     skyUniforms.uStarAlpha.value=current.starAlpha*(modern ? .13 : 1);
     const palace = mode === 'beijing';
@@ -670,21 +710,11 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
     for (const wu of waterUniformsList) wu.uTime.value = elapsed;
     if (sunLight.castShadow) {
       const span = palace ? THREE.MathUtils.clamp(distance * 1.1, palaceDetail ? 32 : 56, 1580) : 158;
-      sunLight.shadow.normalBias = palace ? Math.min(.205,.012+.074*span/530) : .04;
-      const sc = sunLight.shadow.camera;
-      sc.left = sc.bottom = -span;
-      sc.right = sc.top = span;
-      sc.far = span * 5 + 250;
-      sc.updateProjectionMatrix();
-      const step = 2 * span / sunLight.shadow.mapSize.x;
-      const center = sunLight.target.position;
-      center.set(Math.round(target.x/step)*step, palace ? Math.round(target.y/step)*step : 0, Math.round(target.z/step)*step);
-      sunLight.position.copy(center).addScaledVector(lightDirection, 2.4*span+100);
-      if (tier === 'baked') {
-        const key = [Math.round(center.x/4), Math.round(center.y/4), Math.round(center.z/4), Math.round(span/6), current.label, mode, palaceDetail?1:0].join('|');
-        if (key !== lastBakedShadowKey) { lastBakedShadowKey = key; bakedShadowPending = true; }
-        if (bakedShadowPending && !TC.motion) { bakedShadowPending = false; renderer.shadowMap.needsUpdate = true; }
-      }
+      const step=2*span/sunLight.shadow.mapSize.x;
+      candidate.set(Math.round(target.x/step)*step,palace?Math.round(target.y/step)*step:0,Math.round(target.z/step)*step);
+      nextSpan=span;
+      if(!tracked)commitShadow(span,candidate,palace);
+      else if(!lastSpan)commitShadow(span,candidate,palace);
     }
     accentLights.forEach((a, i) => {
       const scale = mode === 'compare' ? (a.palace ? .051 : .44) : 1;
@@ -692,5 +722,18 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
     });
   }
 
-  return { applyMood, setCompareModeVisual, update, daylightReady };
+  return { applyMood, setCompareModeVisual, update, daylightReady, updateShadow,
+    primeLamps(camera){
+      // Three collects lights synchronously in compile(). Never expose the night rig to a live frame.
+      const lamps=accentLights.filter(a=>a.palace).map(a=>a.light);
+      const visible=lamps.map(l=>l.visible);
+      try{
+        for(const on of [true,false]){
+          if(TC.closing)break;
+          for(const lamp of lamps)lamp.visible=on;
+          renderer.compile(scene,camera);
+        }
+      }finally{lamps.forEach((lamp,i)=>lamp.visible=visible[i]);}
+    },
+    activeLamps:()=>accentLights.filter(a=>a.palace&&a.light.visible).length };
 }

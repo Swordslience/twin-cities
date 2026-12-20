@@ -32,6 +32,9 @@ function wake(ms=540){
  if(asleep&&!TC.closing){asleep=false;requestAnimationFrame(animate)}
 }
 TC.wake=wake;
+TC.markShadowDirty=()=>{TC.shadowDirty=true;wake(240)};
+const stats29={shadows:0,mirror:0,skip:0,upload:0,batches:0,prewarm:0};
+TC.renderStats=stats29;
 const IS_FAST = QUALITY_TIER === 'fast';
 const IS_BAKED = QUALITY_TIER === 'baked';
 const IS_BALANCED = QUALITY_TIER === 'balanced';
@@ -283,6 +286,7 @@ function adjustLOD(eye){
  for(const v of treeSectors.values()){
    const useNear=HIGH||IS_BAKED&&Math.hypot(eye.x-v.x,eye.z-v.z)<(TC.mobile?250:380)||eye.y<165&&Math.hypot(eye.x-v.x,eye.z-v.z)<(HIGH?288:IS_FAST?158:204);
    if(v.detail===useNear)continue;
+   if(HIGH||IS_BALANCED_DESKTOP)TC.castersChanged=true;
    dirty=true;v.detail=useNear;
    for(const batch of v.full)batch.visible=useNear
  }
@@ -564,7 +568,8 @@ MODEL_SPECS.forEach((spec) => {
             let __detailOn=false,__moved=false;
             try{
               if(!TC.closing){
-                await fineAssets.prefetch?.();
+                TC.loadingWarmup=true;
+                try{ await fineAssets.prefetch?.(); }finally{ TC.loadingWarmup=false; }
                 if(!TC.closing){
                   const __warmTex = new Set();
                   const __warmUpload = () => scene.traverse(o => {
@@ -607,43 +612,42 @@ MODEL_SPECS.forEach((spec) => {
               }catch(_){}
               if(!TC.closing){TC.markShadowDirty?.();TC.wake?.(640);}
             }
-          } else if(IS_BALANCED_DESKTOP && BJ && !TC.mobile){
-            // R28 均衡档精简预热：保持 palaceDetail=false（与均衡档实际渲染一致），只把首次点击最常去的
-            // 太和殿与神武门近景各离屏渲染一帧，把近景精细陈设的首次着色器/贴图上传前移到加载遮罩内；
-            // 相机、矩阵与精细陈设分布都在 finally 完整恢复，本机实测不改变首帧画面。
-            const __sv={p:camera.position.clone(),q:camera.quaternion.clone(),t:controls.target.clone()};
-            const __ps=palaceShot;
-            let __moved=false;
-            try{
-              if(!TC.closing && fineAssets && typeof fineAssets.update==='function'){
-                if(!squareContext){squareContext=createSquare(bjGroup,matBank,gltfLoader,renderer);}
-                if(squareContext){squareContext.visible=true;squareContext.userData.apronCount=squareContext.userData.setAprons(true);}
-                for(const __id of ['fc_joint','fc_taihe','fc_shenwumen']){
-                  if(TC.closing) break;
-                  const __s=SHOTS.find(s=>s.id===__id); if(!__s) continue;
-                  camera.position.set(__s.pos[0],__s.pos[1],__s.pos[2]);
-                  controls.target.set(__s.target[0],__s.target[1],__s.target[2]);
-                  camera.lookAt(controls.target); camera.updateMatrixWorld(); camera.matrixWorldInverse.copy(camera.matrixWorld).invert(); __moved=true;
-                  palaceShot = currentMode === 'beijing' && !__s.modern && !outsidePalace.has(__s.id);
-                  const __eye=camera.position.clone();__eye.y/=bjGroup.scale.y;
-                  try{updateWillows?.(0,__eye);}catch(_){}
-                  try{adjustLOD?.(__eye);}catch(_){}
-                  try{cullCells?.(performance.now());}catch(_){}
-                  try{if(squareContext?.visible)gateTick?.(0,__eye);}catch(_){}
-                  matBank.updateTileRows(__eye,canvas.height,true);
-                  try{skyEnv.update(0,camera,controls.target,currentMode,false,!palaceShot);}catch(_){}
-                  try{palaceCraft.update(camera,currentMode==='beijing'&&palaceShot);}catch(_){}
-                  fineAssets.update(camera,currentMode,canvas.height,false,false);
-                  if(composer) composer.render(); else renderer.render(scene,camera);
-                }
+          }
+          if(BJ && !TC.mobile && (IS_BAKED || IS_BALANCED_DESKTOP) && !TC.closing) {
+            // R28 traces: incense/jialiang, carved fittings, pillars, willow and bracket pools.
+            const ids=IS_BAKED ? ['fc_taihe','fc_steps','fc_knocker','fc_column','fc_shenwumen','fc_boughs']
+              : ['fc_joint','fc_taihe','fc_shenwumen','fc_column'];
+            const old={p:camera.position.clone(),q:camera.quaternion.clone(),t:controls.target.clone(),
+              palace:palaceShot,detail:matBank.palaceDetail,near:camera.near};
+            const sync=detail=>{
+              camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
+              const eye=camera.position.clone();eye.y/=bjGroup.scale.y;
+              matBank.setPalaceDetail(detail);
+              updateWillows?.(0,eye);adjustLOD(eye);cullCells(performance.now());
+              if(squareContext?.visible)gateTick(0,eye);
+              matBank.updateTileRows(eye,detail&&composer?composer.readBuffer.height:canvas.height,true);
+              skyEnv.update(0,camera,controls.target,currentMode,detail,!palaceShot);
+              palaceCraft.update(camera,palaceShot);
+              fineAssets.update(camera,currentMode,canvas.height,false,detail);
+            };
+            try {
+              for(const id of ids){
+                const shot=SHOTS.find(s=>s.id===id);
+                if(TC.closing)break;
+                if(!shot)continue;
+                camera.position.fromArray(shot.pos);controls.target.fromArray(shot.target);
+                camera.lookAt(controls.target);
+                camera.near=THREE.MathUtils.clamp(controls.getDistance()*.017,.12,48);
+                palaceShot=!shot.modern&&!outsidePalace.has(id);
+                sync(IS_BAKED&&palaceShot);
+                if(composer)composer.render();else renderer.render(scene,camera);
+                stats29.prewarm++;
               }
-            }catch(_){
-            }finally{
-              palaceShot=__ps;
-              camera.position.copy(__sv.p);camera.quaternion.copy(__sv.q);controls.target.copy(__sv.t);camera.updateMatrixWorld();camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
-              try{const __eye=camera.position.clone();__eye.y/=bjGroup.scale.y;updateWillows?.(0,__eye);adjustLOD?.(__eye);cullCells?.(performance.now());if(squareContext?.visible)gateTick?.(0,__eye);matBank.updateTileRows(__eye,canvas.height,true);skyEnv.update(0,camera,controls.target,currentMode,false,true);palaceCraft.update(camera,false);}catch(_){}
-              try{fineAssets.update(camera,currentMode,canvas.height,false,false)}catch(_){}
-              if(!TC.closing){TC.markShadowDirty?.();TC.wake?.(640);}
+            } finally {
+              palaceShot=old.palace;camera.position.copy(old.p);camera.quaternion.copy(old.q);
+              controls.target.copy(old.t);camera.near=old.near;matBank.setPalaceDetail(old.detail);
+              camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
+              if(!TC.closing){ sync(old.detail);TC.markShadowDirty(); }
             }
           }
           // Avoid retaining decoder scratch heaps during shader compilation and texture upload.
@@ -652,6 +656,8 @@ MODEL_SPECS.forEach((spec) => {
             draco.releaseIdle();
             await new Promise(done=>setTimeout(done,0));
           }
+          if(TC.closing)return;
+          if(HIGH && BJ && !TC.mobile)skyEnv.primeLamps(camera);
           if(loadStatusEl)loadStatusEl.textContent='模型已就绪，正在绘制首帧…';if(loadBarEl)loadBarEl.style.width='100%';
           ready=true;wake(900);
           // Reserve the not-yet-opened study objects only AFTER the first frame is on screen,
@@ -1339,7 +1345,8 @@ window.__TWIN_CITIES__ = {
   getSquareReady: () => squareContext?.userData?.ready || Promise.resolve(null),
   tier: QUALITY_TIER,
   baked: IS_BAKED,
-  markShadowDirty: ()=>{TC.shadowDirty=true;wake(240)},
+  markShadowDirty: TC.markShadowDirty,
+  stats29: ()=>({...stats29,nightLights:skyEnv.activeLamps()}),
   prof: ()=>{const out={};for(const k in __pf){const p=__pf[k];out[k]={n:p.n,avg:+(p.sum/p.n).toFixed(2),max:+p.max.toFixed(1)}}return out},
   profReset: ()=>{for(const k in __pf)delete __pf[k]},
   drawStats: (top = 20) => {
@@ -1441,7 +1448,7 @@ const __freezeTime = /[?&]freeze=1/.test(location.search);
 let fpsFrames = 0, fpsAccum = 0;
 const fpsBadge = document.getElementById('fps-badge');
 
-TC.nextSun=0;
+let lastShadowRender=-Infinity;
 let droppedAt=0,slowCount=0,checkFrom=0,slowMs=0;
 function adapt(delta,now){
  if(HIGH||IS_BAKED||(!IS_FAST&&!TC.mobile))return;
@@ -1457,6 +1464,7 @@ controls.addEventListener('change',()=>{wake(350);settle=performance.now()+114})
 controls.addEventListener('end',()=>{interactive=false;wake(640)});
 for(const type of ['pointerdown','keydown','wheel','click','visibilitychange'])document.addEventListener(type,()=>wake(820),{passive:true});
 const stage=window.__TWIN_CITIES__;
+TC.warmFine=stage.warmFine;
 for(const k of ['setCam','setMood','selectShot','setPins','setCutaway','setKaogongji']){
  const original=stage[k];stage[k]=(...a)=>{wake(820);return original(...a)}
 }
@@ -1631,11 +1639,15 @@ function animate() {
   thermal.update(elapsed);
   updatePins();
 
-  // R28：平行光阴影图与相机位置无关，拖动/转场时无需逐帧重绘（旧规则因 wake() 每帧改动 dirtyUntil 导致整张场景
-  // 阴影每帧多画一遍，均衡/最高档白白损失约一半绘制调用）。改为：显式标脏、昼夜切换时立即更新，其余最多 1.8s 一次。
   if(renderer.shadowMap.enabled){
-    if(IS_BAKED){if(TC.shadowDirty||TC.sunKey!==currentMood){TC.shadowDirty=false;TC.sunKey=currentMood;renderer.shadowMap.needsUpdate=true}}
-    else if(TC.shadowDirty||TC.sunKey!==currentMood||now>TC.nextSun){TC.shadowDirty=false;renderer.shadowMap.needsUpdate=true;TC.nextSun=now+1800;TC.sunKey=currentMood}
+    // A moving shadow camera and its map are one snapshot. Commit them together.
+    const force=TC.shadowDirty||TC.sunKey!==currentMood||renderer.shadowMap.needsUpdate;
+    const tracked=BJ&&!TC.mobile&&(HIGH||IS_BAKED||IS_BALANCED_DESKTOP);
+    const refresh=tracked ? skyEnv.updateShadow(force,TC.motion) : force||now-lastShadowRender>=1800;
+    if(refresh){
+      TC.shadowDirty=false;TC.sunKey=currentMood;lastShadowRender=now;
+      renderer.shadowMap.needsUpdate=true;stats29.shadows++;
+    }
   }
   if(__pfOn)__lastDraws=[];
   renderer.info.autoReset=false;renderer.info.reset();
