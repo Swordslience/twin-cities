@@ -87,8 +87,20 @@ if (!TC.mobile && !__dbgPost.has('nopost') && renderer.extensions.has("EXT_color
     };
     composer.addPass(occlusion);
   }
-  if (!__dbgPost.has('nobloom')) composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), high ? 0.15 : 0.10, 0.45, 1.65));
-  composer.addPass(new OutputPass());
+  if (!__dbgPost.has('nobloom')) {
+    const bloom=new UnrealBloomPass(new THREE.Vector2(1, 1), high ? 0.15 : 0.10, 0.45, 1.65);
+    if(BJ&&(high||IS_BAKED)){
+      // Full-screen filter targets never supply scene depth. Keep MSAA, normals and scene depth intact.
+      for(const t of [bloom.renderTargetBright,...bloom.renderTargetsHorizontal,...bloom.renderTargetsVertical])
+        t.depthBuffer=false;
+      if(occlusion){occlusion.gtaoRenderTarget.depthBuffer=false;occlusion.pdRenderTarget.depthBuffer=false;}
+    }
+    composer.addPass(bloom);
+  }
+  const output=new OutputPass();
+  // OutputPass is last and writes to screen. With no swapping filter, never allocate a second MSAA target.
+  if(BJ&&IS_BAKED&&composer.passes.every(p=>!p.needsSwap))output.needsSwap=false;
+  composer.addPass(output);
 }
 
 let mobileMotion=false;
@@ -331,6 +343,21 @@ function adjustLOD(eye){
 // Re-index only large outdoor batches. Cell AABBs include the whole triangle, not just the centroid.
 // Draw ranges are updated only when the set of visible cells changes, without cloning vertex data.
 const clusters=new WeakMap(), batchList=[];
+const mainIndices=new WeakMap();
+if(BJ && (IS_BAKED || IS_BALANCED_DESKTOP) && !TC.mobile){
+  // The original index is used by the mirror and the sun. Only the main view gets a compact index.
+  // In this Three build bindingStates.setup() uploads the selected index in renderBufferDirect.
+  const draw=renderer.renderBufferDirect;
+  renderer.renderBufferDirect=function(cam,sc,g,mat,obj,group){
+    const part=cam===camera && mainIndices.get(g);
+    if(!part)return draw.call(this,cam,sc,g,mat,obj,group);
+    const index=g.index,range=g.drawRange;
+    try{
+      g.index=part.index;g.drawRange=part.range;
+      return draw.call(this,cam,sc,g,mat,obj,group);
+    }finally{g.index=index;g.drawRange=range;}
+  };
+}
 const clipper=new THREE.Frustum(),proj=new THREE.Matrix4();
 function planCells(g){
  if(clusters.has(g))return clusters.get(g);
@@ -369,13 +396,40 @@ function cullCells(now){
   }
   if(!changed)continue;
   let start=0;
-  for(const cell of cells)if(cell.visible){g.index.array.set(cell.arr,start);start+=cell.arr.length}
-  g.setDrawRange(0,start);g.index.needsUpdate=true
+  if(IS_FAST || TC.mobile){
+    for(const cell of cells)if(cell.visible){g.index.array.set(cell.arr,start);start+=cell.arr.length}
+    g.setDrawRange(0,start);g.index.needsUpdate=true;
+    continue;
+  }
+  let part=mainIndices.get(g);
+  if(!part){
+    const index=new THREE.BufferAttribute(new g.index.array.constructor(g.index.count),1);
+    index.setUsage(THREE.DynamicDrawUsage);
+    part={index,range:{start:0,count:0}};mainIndices.set(g,part);
+  }
+  let lo=Infinity,hi=0;
+  for(const cell of cells){
+    if(!cell.visible){cell.offset=-1;continue}
+    if(cell.offset!==start){
+      part.index.array.set(cell.arr,start);cell.offset=start;lo=Math.min(lo,start);hi=start+cell.arr.length;
+    }
+    start+=cell.arr.length;
+  }
+  part.range.count=start;
+  if(hi>lo){
+    const idx=part.index;
+    for(const r of idx.updateRanges){lo=Math.min(lo,r.start);hi=Math.max(hi,r.start+r.count)}
+    idx.clearUpdateRanges();idx.addUpdateRange(lo,hi-lo);idx.needsUpdate=true;
+    stats29.upload+=(hi-lo)*idx.array.BYTES_PER_ELEMENT;
+  }
  }
 }
 
 let updateWillows;
 function instantiateGrove(root) {
+  // Keep the 146 m LOD anchors on other tiers. Test subdivision only where full trees are unconditional.
+  const probe=Number(__dbgPost.get('treeSector'));
+  const sectorSize=HIGH&&!TC.mobile&&[49,73].includes(probe)?probe:146;
   const trees=[];
   const models = [];
   root.traverse(node => {
@@ -392,8 +446,8 @@ function instantiateGrove(root) {
     // Sector bounds permit frustum culling of the hill while viewing the outer court.
     const sectors = new Map();
     for (const [x,y,z,scale,yaw] of JSON.parse(model.userData.placements)) {
-      const sx=Math.floor(x/146),sz=Math.floor(z/146),key=sx+','+sz;
-      if(!treeSectors.has(key))treeSectors.set(key,{x:(sx+.5)*146,z:(sz+.5)*146,anchors:[],full:[]});
+      const sx=Math.floor(x/sectorSize),sz=Math.floor(z/sectorSize),key=sx+','+sz;
+      if(!treeSectors.has(key))treeSectors.set(key,{x:(sx+.5)*sectorSize,z:(sz+.5)*sectorSize,anchors:[],full:[]});
       const stand=treeSectors.get(key);
       if (!sectors.has(key)) sectors.set(key, []);
       matrix.position.set(x,y,z);
@@ -431,7 +485,7 @@ function instantiateGrove(root) {
 // R27 P1 无损合批（baked，R28 扩展到桌面均衡档）：同一 GLB 内材质/属性完全一致、且不带交互元数据的静态网格合并为一次绘制。
 // 顶点坐标原样烘入 root 空间，三角面与材质实例不变；跳过树、地表开洞、TileRibs、天一门走兽与远景层。
 function mergeStaticRoot(root, bank) {
-  if (!(QUALITY_TIER === 'baked' || IS_BALANCED_DESKTOP)) return;
+  if (!(IS_BAKED || IS_BALANCED_DESKTOP || (HIGH&&!TC.mobile))) return;
   root.updateMatrixWorld(true);
   const bindingByMesh = new Map();
   for (const b of bank.detailBindings || []) bindingByMesh.set(b.mesh, b);
@@ -457,7 +511,18 @@ function mergeStaticRoot(root, bank) {
     const detailMat = binding ? binding.detail : null;
     if (!baseMat || Array.isArray(baseMat) || baseMat.isShaderMaterial || baseMat.name === 'mat_bj_tile_ribs') return;
     const sig = keys.map(k => { const a = attrs[k]; return k + ':' + a.itemSize + ':' + (a.normalized ? 1 : 0) + ':' + a.array.constructor.name; }).join(',');
-    const key = [baseMat.uuid, detailMat ? detailMat.uuid : '-', sig, o.castShadow ? 1 : 0, o.receiveShadow ? 1 : 0, o.renderOrder | 0, o.layers.mask].join('|');
+    let cell='';
+    if(HIGH){
+      if(baseMat.transparent || detailMat?.transparent || baseMat.alphaTest>0 || detailMat?.alphaTest>0 ||
+         o.isSkinnedMesh || !o.frustumCulled || o.onBeforeRender!==THREE.Object3D.prototype.onBeforeRender ||
+         o.onAfterRender!==THREE.Object3D.prototype.onAfterRender || g.index.isInterleavedBufferAttribute)return;
+      g.computeBoundingBox();
+      const box=g.boundingBox.clone().applyMatrix4(o.matrixWorld);
+      const size=box.getSize(new THREE.Vector3()),mid=box.getCenter(new THREE.Vector3());
+      if(Math.max(size.x,size.z)>156)return;
+      cell=[Math.floor((mid.x+80)/160),Math.floor((mid.z+80)/160),g.index.array.constructor.name].join('/');
+    }
+    const key = [cell,baseMat.uuid, detailMat ? detailMat.uuid : '-', sig, o.castShadow ? 1 : 0, o.receiveShadow ? 1 : 0, o.renderOrder | 0, o.layers.mask].join('|');
     let arr = groups.get(key); if (!arr) { arr = []; groups.set(key, arr); } arr.push(o);
   });
   let mergedCount = 0, removed = 0;
@@ -471,7 +536,7 @@ function mergeStaticRoot(root, bank) {
       const a0 = g0.attributes[k];
       outAttrs[k] = { arr: new a0.array.constructor(totalV * a0.itemSize), itemSize: a0.itemSize, normalized: a0.normalized, offset: 0 };
     }
-    const outIndex = new Uint32Array(totalI);
+    const outIndex = totalV<65535?new Uint16Array(totalI):new Uint32Array(totalI);
     let vOff = 0, iOff = 0;
     for (const o of arr) {
       const cg = o.geometry.clone(); cg.applyMatrix4(o.matrixWorld);
@@ -494,6 +559,11 @@ function mergeStaticRoot(root, bank) {
     merged.renderOrder = first.renderOrder; merged.layers.mask = first.layers.mask;
     merged.matrixAutoUpdate = false;
     for (const o of arr) { o.removeFromParent(); removed++; }
+    if(detailMat){
+      const discarded=new Set(arr);
+      bank.detailBindings=bank.detailBindings.filter(b=>!discarded.has(b.mesh));
+    }
+    stats29.batches+=arr.length-1;
     root.add(merged);
     if (detailMat) bank.bindPalaceFinish(merged, detailMat);
     mergedCount++;
@@ -536,7 +606,7 @@ MODEL_SPECS.forEach((spec) => {
               replacement.position.set(i?-4.576:4.576,1.10,-372.44);
               replacement.traverse(p=>{if(p.isMesh){p.castShadow=p.receiveShadow=true;p.material.envMapIntensity=1.15;}});
               old.parent.add(replacement);distanceLimit(replacement,replacement.position.z,280,7,replacement.position.x);
-              old.visible=false;
+              old.visible=false; TC.markShadowDirty();
             });
           },undefined,err=>console.warn('Tianyi original retained',err));
         }
@@ -547,7 +617,7 @@ MODEL_SPECS.forEach((spec) => {
         insulaFacadeObj = root;
         insulaFacadeObj.visible = !isCutawayActive;
       }
-      if ((IS_BAKED || IS_BALANCED_DESKTOP) && spec.group === bjGroup && ['fc_walls_wumen.glb', 'fc_outer_court.glb', 'fc_inner_jingshan.glb', 'fc_south_zuzhe.glb'].includes(spec.file)) mergeStaticRoot(root, matBank);
+      if ((IS_BAKED || IS_BALANCED_DESKTOP || (HIGH&&!TC.mobile)) && spec.group === bjGroup && ['fc_walls_wumen.glb', 'fc_outer_court.glb', 'fc_inner_jingshan.glb', 'fc_south_zuzhe.glb'].includes(spec.file)) mergeStaticRoot(root, matBank);
       spec.group.add(root);
       if (spec.group === bjGroup) palaceRoots.push(root);
       if(spec.file==="fc_base_moat.glb" && squareContext?.visible) squareContext.userData.setAprons(true);

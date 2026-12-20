@@ -1,3 +1,4 @@
+import {place as placeRow,finish as finishRows} from './tc_instance_rows.js';
 import * as THREE from '../vendor/three/build/three.module.js';
 
 const V=THREE.Vector3, TAU=2*Math.PI;
@@ -276,15 +277,12 @@ export function createWillows(root,anchors,bank,fast){
       const dist=Math.hypot(eye.x-p.x,eye.y-p.y,eye.z-p.z);
       if(dist>(fast?230:TC.mobile?290:780))continue;const lod=dist<(fast?26:62)?0:dist<(fast?74:148)?1:2;
       for(const part of group(p.variant,lod)){
-        part.setMatrixAt(part.count,p.matrix);part.setColorAt(part.count++,p.color);
+        const slot=placeRow(part,p);
+        if(slot>=0){part.setMatrixAt(slot,p.matrix);part.setColorAt(slot,p.color);}
       }
     }
     for(const pair of buffers.values())for(const part of pair){
-      part.visible=!!part.count;
-      if(!part.visible)continue;
-      part.instanceMatrix.needsUpdate=true;
-      part.instanceColor.needsUpdate=true;
-      part.computeBoundingSphere();
+      finishRows(part);
     }
   };
   // Allocate all five variants during load to avoid a synchronous build when

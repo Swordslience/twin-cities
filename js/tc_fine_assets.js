@@ -1,3 +1,4 @@
+import {place as placeRow,finish as finishRows} from './tc_instance_rows.js';
 import * as THREE from '../vendor/three/build/three.module.js';
 
 // GLBs for large buildings carry their own mounting coordinates, in local metres.
@@ -293,6 +294,8 @@ export function createFineAssets(group, loader, quality) {
         // Keep the bronze figures in their authored proportions in both views.
         // Their seats move with the terraces, and tall columns follow the gate.
         const stretch = p.tree || id === 'pillar' || mode !== 'beijing' ? 1 : 1 / scale;
+        const slot=placeRow(mesh,p,stretch);
+        if(slot<0)continue;
         tempObject.position.set(p.mirror ? -p.x : p.x,p.y,p.z);
         tempObject.scale.set(p.size,p.height*stretch,p.size);
         // YXZ: yaw about world Y first, then pitch about the figure's own X so a ridge
@@ -301,19 +304,14 @@ export function createFineAssets(group, loader, quality) {
         tempObject.updateMatrix();
         if (id==='lion') {
           const gold=p.z<0;
-          mesh.setColorAt(mesh.count,gold ? new THREE.Color(3.84,1.93,.60) : new THREE.Color(1,1,1));
-          mesh.instanceColor.needsUpdate=true;
+          mesh.setColorAt(slot,gold ? new THREE.Color(3.84,1.93,.60) : new THREE.Color(1,1,1));
         }
-        mesh.setMatrixAt(mesh.count++, tempObject.matrix);
+        mesh.setMatrixAt(slot,tempObject.matrix);
       }
     }
     for (const {batch,reflected} of meshes.values()) {
       for (const mesh of reflected ? [batch,reflected] : [batch]) {
-        mesh.visible = mesh.count > 0;
-        if (mesh.visible) {
-          mesh.instanceMatrix.needsUpdate = true;
-          mesh.computeBoundingSphere();
-        }
+        finishRows(mesh);
       }
     }
     if (requested.size) {

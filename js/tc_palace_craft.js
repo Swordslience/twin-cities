@@ -1,3 +1,4 @@
+import {place as placeRow,finish as finishRows} from './tc_instance_rows.js';
 import {dressAxis,roundel} from './tc_axis.js';
 import * as T from '../vendor/three/build/three.module.js';
 
@@ -911,11 +912,10 @@ export function createPalaceCraft(group,bank,tier) {
     for(const p of visible) {
       const close=!fast && p.distance < p.near*(baked?1.1:ultra?1:.64);
       const {mesh,cap}=pool(p.name,close);
-      if(mesh.count<cap)mesh.setMatrixAt(mesh.count++,p.m);
+      if(mesh.count<cap){const i=placeRow(mesh,p);if(i>=0)mesh.setMatrixAt(i,p.m);}
     }
     for(const {mesh} of pools.values()){
-      mesh.visible=mesh.count>0;
-      if(mesh.visible)mesh.instanceMatrix.needsUpdate=true;
+      finishRows(mesh,false);
     }
   }
   return {register,update};

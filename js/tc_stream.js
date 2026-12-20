@@ -7,10 +7,10 @@ export function districtStream(loader,wake){
  const members=root=>{let r=[];root.traverse(m=>{if(m.isMesh)r.push(m)});return r};
  let decoding=0,active=true;const waiters=[];
  async function parse(url,near=false){
-   const bytes=await TC.read(url,near);
+   // Acquire a decoder slot before inflating a pack, so waiters never pin decoded GLB buffers.
    if(decoding>=(TC.weak?1:2))await new Promise(ok=>waiters.push(ok));
    else decoding++;
-   try{return await loader.parseAsync(bytes,'')}
+   try{const bytes=await TC.read(url,near);return await loader.parseAsync(bytes,'')}
    finally{if(waiters.length)waiters.shift()();else decoding--}
  }
  loader.load=(url,ok,progress,no)=>{
