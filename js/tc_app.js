@@ -687,7 +687,8 @@ MODEL_SPECS.forEach((spec) => {
               if(!TC.closing){TC.markShadowDirty?.();TC.wake?.(640);}
             }
           }
-          const warmUltra=BJ&&HIGH&&!TC.mobile&&window.TCDesktopBaked;
+          // 只要桌面端确实进入最高画质就执行预热；自动独显识别只用于门户默认档提示，不能决定手动选择是否生效。
+          const warmUltra=BJ&&HIGH&&!TC.mobile;
           if(warmUltra&&!TC.closing){
             draco.releaseIdle();
             if(loadStatusEl)loadStatusEl.textContent='正在准备宫城近景、树影与水面倒影…';

@@ -22,7 +22,7 @@ function showVersion(){
  const el=$('ver');if(!el)return;
  const isRome=$('city').value==='rome';
  const hw=file?'本机直开版':isRome?'桌面端 / 手机：古罗马篇可选「最高画质」或「轻量模式」':(window.TCPhone?'手机 / 触控设备：默认标准贴图':'桌面端：'+(window.TCDesktopBaked?'已自动识别独显，默认贴图模式（高清版）':'未自动识别独显，可在下拉中手动选「贴图模式（高清版）」'));
- el.textContent='版本 R29.2　·　资源清单 '+BOOK.id.slice(0,8)+'　·　'+hw;
+ el.textContent='版本 R30.1　·　资源清单 '+BOOK.id.slice(0,8)+'　·　'+hw;
 }
 syncTier();showVersion();
 // Entry pages no longer carry a quality preset: every chapter asks the visitor to pick a tier on arrival.
