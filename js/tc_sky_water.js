@@ -733,7 +733,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
       sunLight.shadow.updateMatrices(sunLight);
       return sunLight.shadow.getFrustum();
     },
-    primeLamps(camera){
+    async primeLamps(camera){
       // Three collects lights synchronously in compile(). Never expose the night rig to a live frame.
       const lamps=accentLights.filter(a=>a.palace).map(a=>a.light);
       const visible=lamps.map(l=>l.visible);
@@ -741,7 +741,9 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
         for(const on of [true,false]){
           if(TC.closing)break;
           for(const lamp of lamps)lamp.visible=on;
-          renderer.compile(scene,camera);
+          await new Promise(done=>setTimeout(done,0));
+          await renderer.compileAsync(scene,camera);
+          await new Promise(done=>setTimeout(done,0));
         }
       }finally{lamps.forEach((lamp,i)=>lamp.visible=visible[i]);}
     },

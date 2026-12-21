@@ -21,8 +21,8 @@ function syncTier(){
 function showVersion(){
  const el=$('ver');if(!el)return;
  const isRome=$('city').value==='rome';
- const hw=file?'本机直开版':isRome?'桌面端 / 手机：古罗马篇可选「最高画质」或「轻量模式」':(window.TCPhone?'手机 / 触控设备：默认标准贴图':'桌面端：'+(window.TCDesktopBaked?'已自动识别独显，默认贴图模式（高清版）':'未自动识别独显，可在下拉中手动选「贴图模式（高清版）」'));
- el.textContent='版本 R30.1　·　资源清单 '+BOOK.id.slice(0,8)+'　·　'+hw;
+ const hw=file?'本机直开版':isRome?'桌面端 / 手机：古罗马篇可选「最高画质」或「轻量模式」':(window.TCPhone?'手机 / 触控设备：默认标准贴图':'电脑 / 核显笔记本：'+(window.TCDesktopBaked?'默认贴图模式（高清版），也可在选档页切换':'可在选档页选「贴图模式（高清版）」'));
+ el.textContent='版本 R30.2　·　资源清单 '+BOOK.id.slice(0,8)+'　·　'+hw;
 }
 syncTier();showVersion();
 // Entry pages no longer carry a quality preset: every chapter asks the visitor to pick a tier on arrival.
@@ -34,7 +34,7 @@ function link(){
  $(city).parentNode.querySelector('a[href^="atlas"]').href='atlas/index.html?city='+city;
  }
  const summary=Array.from(readySet,k=>{const city=k.startsWith('beijing')?'北京':'古罗马',t=k.replace(/^(beijing|rome)-/,'');return city+' · '+(labels[t]||t)}).join('、');
- const base=hasHd?`桌面独显可选「贴图模式（高清版）」（约 ${mb(sizeOf('beijing-baked-hd'))}），手机 / 核显选「贴图模式」（约 ${mb(sizeOf('beijing-baked'))}）`:`贴图模式约 ${mb(sizeOf('beijing-baked'))}`;
+ const base=hasHd?`电脑和核显笔记本可选「贴图模式（高清版）」（约 ${mb(sizeOf('beijing-baked-hd'))}），手机选「贴图模式」（约 ${mb(sizeOf('beijing-baked'))}）`:`贴图模式约 ${mb(sizeOf('beijing-baked'))}`;
  const fallbackNote=$('city').value==='rome'?`古罗马篇可选「最高画质」（约 ${mb(sizeOf('rome-ultra'))}）或「轻量模式」（约 ${mb(sizeOf('rome-fast'))}）；建议先用右上角「课前缓存」整档下载。`:`${base}，最高画质约 ${mb(sizeOf('beijing-ultra'))}。建议先用右上角「课前缓存」整档下载。`;
  $('note').textContent=file?'本机离线版　·　解压后可直接使用。进入章节后自己选一档画质，老电脑可以选轻量模式，图览无需 3D 显卡。':summary?'已缓存　·　'+summary+'。进入章节后仍可自选画质；断网时请选已缓存的档位。':fallbackNote;
 }

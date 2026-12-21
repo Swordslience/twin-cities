@@ -32,6 +32,8 @@ function wake(ms=540){
  dirtyUntil=Math.max(dirtyUntil,performance.now()+ms);
  if(asleep&&!TC.closing){asleep=false;requestAnimationFrame(animate)}
 }
+// 贴图高清档的着色器链接和 18 机位预热可能持续十几秒；主动让出主线程，避免浏览器判定“页面无响应”。
+const yieldMain=()=>new Promise(done=>setTimeout(done,0));
 TC.wake=wake;
 TC.markShadowDirty=()=>{TC.shadowDirty=true;wake(240)};
 const stats29={shadows:0,mirror:0,skip:0,upload:0,batches:0,prewarm:0};
@@ -644,35 +646,62 @@ MODEL_SPECS.forEach((spec) => {
               if(!TC.closing){
                 TC.loadingWarmup=true;
                 try{ await fineAssets.prefetch?.(); }finally{ TC.loadingWarmup=false; }
+                await yieldMain();
                 if(!TC.closing){
                   const __warmTex = new Set();
-                  const __warmUpload = () => scene.traverse(o => {
-                    if(!o.isMesh) return;
-                    for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
-                      if(!m) continue;
-                      for (const k of ['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap','alphaMap','bumpMap','specularMap','lightMap']){
-                        const t = m[k];
-                        if(t && t.isTexture && !__warmTex.has(t)){ __warmTex.add(t); try{renderer.initTexture(t)}catch(_){} }
+                  const __warmUpload = async () => {
+                    const __newTex=[];
+                    scene.traverse(o => {
+                      if(!o.isMesh) return;
+                      for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
+                        if(!m) continue;
+                        for (const k of ['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap','alphaMap','bumpMap','specularMap','lightMap']){
+                          const t = m[k];
+                          if(t && t.isTexture && !__warmTex.has(t)){ __warmTex.add(t); __newTex.push(t); }
+                        }
                       }
+                    });
+                    for (const t of __newTex){
+                      if(TC.closing)break;
+                      // 逐张让出主线程，避免核显/低速CPU上一次性上传几十张大贴图造成页面假死。
+                      await yieldMain();
+                      try{renderer.initTexture(t)}catch(_){}
                     }
-                  });
-                  matBank.setPalaceDetail(true);__detailOn=true;
-                  fineAssets.update(camera,currentMode,canvas.height,false,true);
-                  __warmUpload();
-                  renderer.compile(scene,camera);
-                  // 临时把相机移到全景机位，强制显示全部琉璃瓦棱网格并离屏绘制一帧，提前上传高面数网格缓冲。
-                  camera.position.set(0,620,1450); controls.target.set(0,10,120); camera.lookAt(controls.target); camera.updateMatrixWorld();__moved=true;
+                    await yieldMain();
+                  };
+                  if(loadStatusEl)loadStatusEl.textContent='正在上传宫城高清贴图…';
+                  await yieldMain();
+                  const __warmRT=renderer.getRenderTarget(),__warmFace=renderer.getActiveCubeFace(),__warmMip=renderer.getActiveMipmapLevel();
                   try{
-                    const __warmEye=camera.position.clone();__warmEye.y/=bjGroup.scale.y;
-                    matBank.updateTileRows(__warmEye, canvas.height*1000, true);
-                    if(composer) composer.render(); else renderer.render(scene,camera);
+                    // RenderPass 写入 composer.readBuffer（线性色彩），按屏幕目标编译会缓存错误的一组色调映射程序。
+                    if(composer)renderer.setRenderTarget(composer.readBuffer);
+                    matBank.setPalaceDetail(true);__detailOn=true;
+                    fineAssets.update(camera,currentMode,canvas.height,false,true);
+                    await __warmUpload();
+                    if(loadStatusEl)loadStatusEl.textContent='正在编译宫城高清材质…';
+                    await yieldMain();
+                    await renderer.compileAsync(scene,camera);
+                    await yieldMain();
+                    // 临时把相机移到全景机位，强制显示全部琉璃瓦棱网格并离屏绘制一帧，提前上传高面数网格缓冲。
+                    camera.position.set(0,620,1450); controls.target.set(0,10,120); camera.lookAt(controls.target); camera.updateMatrixWorld();__moved=true;
+                    try{
+                      const __warmEye=camera.position.clone();__warmEye.y/=bjGroup.scale.y;
+                      matBank.updateTileRows(__warmEye, canvas.height*1000, true);
+                      if(loadStatusEl)loadStatusEl.textContent='正在预热宫城全景…';
+                      await yieldMain();
+                      if(composer) composer.render(); else renderer.render(scene,camera);
+                    }finally{
+                      camera.position.copy(__sv.p); camera.quaternion.copy(__sv.q); controls.target.copy(__sv.t); camera.updateMatrixWorld();__moved=false;
+                    }
+                    await yieldMain();
+                    matBank.setPalaceDetail(false);__detailOn=false;
+                    fineAssets.update(camera,currentMode,canvas.height,false,false);
+                    await __warmUpload();
+                    await renderer.compileAsync(scene,camera);
+                    await yieldMain();
                   }finally{
-                    camera.position.copy(__sv.p); camera.quaternion.copy(__sv.q); controls.target.copy(__sv.t); camera.updateMatrixWorld();__moved=false;
+                    renderer.setRenderTarget(__warmRT,__warmFace,__warmMip);
                   }
-                  matBank.setPalaceDetail(false);__detailOn=false;
-                  fineAssets.update(camera,currentMode,canvas.height,false,false);
-                  __warmUpload();
-                  renderer.compile(scene,camera);
                 }
               }
             }catch(_){
@@ -741,9 +770,12 @@ MODEL_SPECS.forEach((spec) => {
                   renderer.shadowMap.needsUpdate=true;
                 }
                 treeDraw?.update(camera,bjGroup,skyEnv.shadowVolume(),skyEnv.reflecting());
+                if(loadStatusEl)loadStatusEl.textContent=`正在准备机位预览 ${stats29.prewarm+1}/${views.length}…`;
+                await yieldMain();
                 if(composer)composer.render();else renderer.render(scene,camera);
                 stats29.prewarm++;
                 if(warmUltra && renderer.getContext().isContextLost())throw Error('最高画质预热期间上下文丢失');
+                await yieldMain();
               }
             } finally {
               kaogongji.root.visible=old.lines;
@@ -776,10 +808,11 @@ MODEL_SPECS.forEach((spec) => {
                 const detail=matBank.palaceDetail;
                 try{
                   matBank.setPalaceDetail(!detail);
-                  skyEnv.primeLamps(camera);
+                  await skyEnv.primeLamps(camera);
                 }finally{matBank.setPalaceDetail(detail);}
               }
-              skyEnv.primeLamps(camera);
+              await yieldMain();
+              await skyEnv.primeLamps(camera);
             }finally{
               renderer.setRenderTarget(target,face,mip);
             }

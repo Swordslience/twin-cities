@@ -25,7 +25,7 @@ const checked=checkEditions().catch(()=>{});window.addEventListener('offline',()
 // No automatic tier: a chapter without an explicit, valid quality always opens the three-way chooser.
 const TIERS={
  ultra:{icon:'🏔',name:'最高画质',tag:'电脑 · RTX 3060 以上',desc:'原始模型与高清贴图，走兽、彩画、砖缝都保留原样。体积大、首次载入久一些，建议先做课前缓存。'},
- 'baked-hd':{icon:'🖼',name:'贴图模式（高清版）',tag:'桌面独显 · 原尺寸浮雕',desc:'保留宫城烘焙贴图，使用 4096 细节、高清近景、纪念堂雕塑和实时水面倒影；约 500 MB，需要较好的独立显卡，首次载入较慢。'},
+ 'baked-hd':{icon:'🖼',name:'贴图模式（高清版）',tag:'电脑 / 核显笔记本 · 原尺寸浮雕',desc:'保留宫城烘焙贴图，使用 4096 细节、高清近景、纪念堂雕塑和实时水面倒影；约 500 MB，核显笔记本也能运行，首次载入较慢。'},
  baked:{icon:'🖼',name:'贴图模式',tag:'低配首选 · 手机 / 核显 / 旧电脑',desc:'把光影与古建细节预烘进高清贴图，保留彩绘、斗拱、石雕层次；不依赖强力显卡，画面接近最高画质，更适合手机和核显。'},
  fast:{icon:'⚡',name:'轻量模式',tag:'旧电脑 / 省流',desc:'只保留必需模型，打开最快，适合老旧设备或临时网络。'}
 };
@@ -87,7 +87,7 @@ function choose(offlineEmpty){
  const wrap=document.createElement('div');wrap.className='tc-choose';wrap.append(style);
  const label=bj?'北京篇 · 紫禁城中轴':'古罗马篇 · 永恒之城';
  const order=(bj?['ultra','baked-hd','baked','fast']:['ultra','fast']).filter(t=>known.includes(t));
- const lead=offlineEmpty?'当前离线，本机还没有缓存任何画质。可以联网后刷新重新进入，或者现在先去「课前缓存」把需要的档位下载下来。':offline?'当前离线：只有标着「已缓存」的档位可以离线打开；未缓存的档位需要先联网或做课前缓存。':`${known.length} 档进入后随时能在场景右上角切换。桌面独显想试高清贴图选「贴图模式（高清版）」；手机、核显和旧电脑优先选「贴图模式」；想离线上课的话，可以先到首页做一次「课前缓存」。`;
+ const lead=offlineEmpty?'当前离线，本机还没有缓存任何画质。可以联网后刷新重新进入，或者现在先去「课前缓存」把需要的档位下载下来。':offline?'当前离线：只有标着「已缓存」的档位可以离线打开；未缓存的档位需要先联网或做课前缓存。':`${known.length} 档进入后随时能在场景右上角切换。电脑和核显笔记本想试更高清贴图选「贴图模式（高清版）」；手机、老旧电脑优先选「贴图模式」；想离线上课的话，可以先到首页做一次「课前缓存」。`;
  const intro=document.createElement('div');
  intro.innerHTML=`<div class="tc-kicker">双城纪 · ${label}</div><h2>先选一档画质再进入</h2><p class="tc-lead">${lead}</p>`;
  const grid=document.createElement('div');grid.className='tc-grid';
@@ -95,7 +95,7 @@ function choose(offlineEmpty){
   const info=TIERS[t];
   const mb=tierMB(t),cached=have.has(t);
   const b=document.createElement('button');b.type='button';b.className='tc-card'+(t==='ultra'?' tc-main':t==='baked-hd'||t==='baked'?' tc-baked-main':'');b.dataset.tier=t;
-  const badge=t==='ultra'?'桌面顶配 · 不压缩画质':t==='baked-hd'?'桌面独显 · 原尺寸浮雕':t==='baked'?'低配高清 · 主推':'最轻最快';
+  const badge=t==='ultra'?'桌面顶配 · 不压缩画质':t==='baked-hd'?'电脑 / 核显笔记本 · 原尺寸浮雕':t==='baked'?'低配高清 · 主推':'最轻最快';
   b.innerHTML=`<span class="tc-badge">${info.icon} ${badge}</span><h3>${info.name}</h3><span class="tc-tag">${info.tag}</span><p>${info.desc}</p><span class="tc-meta"><span>首次传输约 ${mb} MB${cached?' · <b>已缓存</b>':''}</span><span class="tc-go">选这一档 →</span></span>`;
   b.onclick=()=>{const u=new URL(location.href);u.searchParams.set('quality',t);location.replace(u)};
   grid.append(b);
@@ -103,7 +103,7 @@ function choose(offlineEmpty){
  const foot=document.createElement('div');foot.className='tc-foot';
  const cacheTier=bj?(known.includes('baked-hd')?'baked-hd':'baked'):'ultra';
  foot.innerHTML=`<a class="tc-cache" href="../index.html?cache=1&city=${city}&tier=${cacheTier}">↓ 先去课前缓存</a><a href="../atlas/index.html?city=${city}&shot=${poster}">🖼 先看图览</a><a href="../index.html">← 返回目录</a>`;
- const note=document.createElement('p');note.className='tc-note';note.textContent='课前缓存＝把整档模型和贴图提前存到本机，上课时不用等。站内保留四档：最高画质、贴图模式（高清版）、贴图模式、轻量模式。桌面独显优先选「贴图模式（高清版）」或「最高画质」；手机、核显和旧电脑优先选「贴图模式」；轻量模式仅作最低配兜底。';
+ const note=document.createElement('p');note.className='tc-note';note.textContent='课前缓存＝把整档模型和贴图提前存到本机，上课时不用等。站内保留四档：最高画质、贴图模式（高清版）、贴图模式、轻量模式。电脑和核显笔记本优先选「贴图模式（高清版）」或「最高画质」；手机、老旧电脑优先选「贴图模式」；轻量模式仅作最低配兜底。';
  wrap.append(intro,grid,foot,note);
  overlay.replaceChildren(wrap);
 }
