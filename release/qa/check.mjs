@@ -123,6 +123,10 @@ try{
       if(n<4)await page.screenshot({path:dest+'/'+id+'-'+mood+'.png'});
     }
    }
+   if(mode==='shots' && tier==='ultra' && (tag.startsWith('pair')||tag.startsWith('lightRef'))){
+     const {lightViews}=await import('./light_views.mjs');
+     await lightViews(page,dest);
+   }
    log('done',rows.length,'errors',errors.length);if(errors.length)process.exitCode=1;
  }
 catch(e){errors.push(e.message);log('FAILED',e.message.slice(0,400));process.exitCode=1;await page.screenshot({path:dest+'/error.png',timeout:5000}).catch(()=>{})}

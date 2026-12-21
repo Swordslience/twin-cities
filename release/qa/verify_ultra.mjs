@@ -33,7 +33,7 @@ for(const aspect of [16/9,4/3,9/16])for(const shot of shots){
     if(p.w<mirror.near||p.x<0||p.x>p.w||p.y<0||p.y>p.w)continue;
     const u=p.x/p.w,v=p.y/p.w;
     const distance=Math.hypot(shot.pos[0]-x,height,shot.pos[2]-z);
-    const pad=.39*(.001+1/distance)+(Math.abs(z-404)<=62?.0336:.0058)+1/1024;
+    const pad=.39*(.001+1/distance)+(Math.abs(z-404)<=62 ? .0336 : .0058)+1/1024;
     for(const du of [-pad,0,pad])for(const dv of [-pad,0,pad]){
       probe.center.set(T.MathUtils.clamp(u+du,0,1)*2-1,T.MathUtils.clamp(v+dv,0,1)*2-1,.95).unproject(mirror);
       assert(clip.intersects(probe),shot.id+' water sample excluded');
@@ -72,6 +72,21 @@ function fail(){
 assert.throws(()=>filter.render(fail,renderer,scene,eye),/simulated capture failure/);
 assert.equal(scene.onBeforeRender,before);assert.equal(active,target);
 assert(mesh.visible&&mesh.count===2&&!copy.visible&&surface.visible&&renderer.xr.enabled&&renderer.shadowMap.autoUpdate);
+const version=copy.instanceMatrix.version;
+filter.render(()=>{scene.onBeforeRender(renderer,scene,mirror,capture);
+  assert(copy.visible&&!mesh.visible&&copy.count===1);
+  assert.equal(copy.instanceMatrix.version,version);
+},renderer,scene,eye);
+const oldRow=rows[0];
+rows[0]=rows[1];mesh.instanceMatrix.needsUpdate=true;
+filter.render(()=>{scene.onBeforeRender(renderer,scene,mirror,capture);assert(!copy.visible&&!mesh.visible);},renderer,scene,eye);
+rows[0]=oldRow;mesh.instanceMatrix.needsUpdate=true;
+filter.render(()=>{scene.onBeforeRender(renderer,scene,mirror,capture);assert(copy.visible&&!mesh.visible);},renderer,scene,eye);
+renderer.shadowMap.needsUpdate=true;
+filter.render(()=>{scene.onBeforeRender(renderer,scene,mirror,capture);assert(mesh.visible&&!copy.visible);},renderer,scene,eye);
+renderer.shadowMap.needsUpdate=false;
+assert.equal(copy.material,mesh.material);
+assert.equal(copy.geometry,mesh.geometry);
 root.matrixWorld.makeScale(1,2,1);
 filter.render(()=>{scene.onBeforeRender(renderer,scene,mirror,capture);assert(mesh.visible&&!copy.visible);},renderer,scene,eye);
 console.log('Original tree slots, render target, shadow, XR, scene callback and scaled fallback OK');

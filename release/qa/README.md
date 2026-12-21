@@ -8,11 +8,14 @@
 
     node r30src/release/qa/verify_ultra.mjs
     node r30src/release/qa/check.mjs pairRepeat 30 ultra shots 1920 '&prof=1'
+    node r30src/release/qa/check.mjs lightRefRepeat 29 ultra shots 1920 '&prof=1'
     node r30src/release/qa/compare.mjs pairRepeatFull pairRepeat
+    node r30src/release/qa/compare.mjs lightRefRepeat pairRepeat
+    node r30src/release/qa/compare.mjs lightRefRepeatLight pairRepeatLight
     node r30src/release/qa/check.mjs candidateRepeat 30 ultra offline
     node r30src/release/qa/check.mjs controlRepeat 29 ultra offline
 
-pair 开头的截图批次需要同时指定 prof=1。每个机位在同一浏览器冻结动画，先截优化版，再切换到全量倒影，检查相机匹配且发生了重绘。两个目录按相同的机位名称配对。这个开关只出现在诊断模式。帧率测试不打开诊断模式。视觉差异可用 compare.mjs 的 over10 列定位，单位为百分比。
+pair 开头的截图批次需要同时指定 prof=1。每个机位在同一浏览器冻结动画，先截优化版，再切换到全量倒影，检查相机匹配且发生了重绘。两个目录按相同的机位名称配对。这个开关只出现在诊断模式。以 lightRef 和 pair 开头的最高画质批次另存 12 张晨光、夕阳、夜间和正午对照，检查树木批次、光照与阴影。帧率测试不打开诊断模式。视觉差异可用 compare.mjs 的 over10 列定位，单位为百分比。
 
 ## 资源和档位
 
