@@ -1,3 +1,4 @@
+import {createWaterFilter} from './tc_reflection.js';
 import { RGBELoader } from '../vendor/three/jsm/loaders/RGBELoader.js';
 import { Water } from '../vendor/three/jsm/objects/Water.js';
 import * as THREE from '../vendor/three/build/three.module.js';
@@ -466,12 +467,14 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
     for(const bounds of wetBounds)if(waterClip.intersectsBox(bounds))return true;
     return false;
   }
+  const reflection=TC.bj && !TC.mobile && tier==='ultra' ? createWaterFilter(bjGroup,wetBounds,canal) : null;
   const mirror = canal.onBeforeRender;
   canal.onBeforeRender = function(renderer, scene, camera) {
     if(scene.overrideMaterial)return;
     if(!waterMayShow(camera)){TC.renderStats.skip++;return;}
     TC.renderStats.mirror++;
-    mirror.call(this, renderer, scene, camera);
+    if(reflection && !reflection.reference)reflection.render(mirror,renderer,scene,camera);
+    else mirror.call(this,renderer,scene,camera);
   };
   for (const surface of [canal, stillWater]) {
     surface.rotation.x = -Math.PI / 2;
@@ -722,7 +725,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
     });
   }
 
-  return { applyMood, setCompareModeVisual, update, daylightReady, updateShadow,
+  return { applyMood, setCompareModeVisual, update, daylightReady, updateShadow, reflection,
     reflecting:()=>canal.visible,
     shadowVolume(){
       if(!sunLight.castShadow || !renderer.shadowMap.enabled || !renderer.shadowMap.needsUpdate)return null;

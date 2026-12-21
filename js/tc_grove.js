@@ -2,7 +2,7 @@ import * as T from '../vendor/three/build/three.module.js';
 
 // Each source primitive retains its own geometry, shader, colours and transform order.
 // Compact visible rows once for the union of all readers before Three uploads the instance buffers.
-export function createGrove(){
+export function createGrove(reflection){
   const groups=[],vp=new T.Matrix4(),view=new T.Frustum(),sphere=new T.Sphere();
   const old=new T.Matrix4(),world=new T.Matrix4();
   let previousShadow=true,previousWater=true;
@@ -27,7 +27,8 @@ export function createGrove(){
     mesh.setColorAt(0,entries[0].color);
     mesh.instanceColor.setUsage(T.DynamicDrawUsage);
     mesh.count=0;mesh.visible=false;root.add(mesh);
-    groups.push({mesh,entries,previous:[],full});
+    const previous=[];groups.push({mesh,entries,previous,full});
+    reflection?.register(mesh,previous);
   }
   function update(camera,root,shadow,water){
     if(!groups.length)return;

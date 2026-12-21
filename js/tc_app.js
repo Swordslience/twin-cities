@@ -427,7 +427,7 @@ function cullCells(now){
 }
 
 let updateWillows;
-const treeDraw=BJ && !TC.mobile && (HIGH||TC.rich) ? createGrove() : null;
+const treeDraw=BJ && !TC.mobile && (HIGH||TC.rich) ? createGrove(skyEnv.reflection) : null;
 function instantiateGrove(root) {
   const sectorSize=146;
   const trees=[];
@@ -716,7 +716,7 @@ MODEL_SPECS.forEach((spec) => {
               const views=ids.map(id=>SHOTS.find(s=>s.id===id));
               // During a flight the middle-distance bronze and drip-edge batches can use
               // programs absent from both endpoints. These poses never enter the tour.
-              if(IS_BAKED && TC.rich)views.push(
+              if(warmUltra || IS_BAKED && TC.rich)views.push(
                 {pos:[0,8,431],target:[0,3,334]},
                 {pos:[-359,24,443],target:[-359,15,471.145]},
                 {pos:[-21,7,232],target:[-21,1,171],modern:true},
@@ -1659,6 +1659,7 @@ if(TC.weak&&!IS_FAST&&!IS_BAKED)$id('fps-badge').title='根据动作帧率调整
 const __pf=Object.create(null), __pfOn=/[?&]prof=1/.test(location.search);
 let __lastDraws=[];
 if(__pfOn){
+  if(skyEnv.reflection)stage.referenceMirror=on=>{skyEnv.reflection.reference=!!on;wake(480)};
   const __origRBD=renderer.renderBufferDirect.bind(renderer);
   renderer.renderBufferDirect=function(cam,sc,geo,mat,obj,group){
     try{

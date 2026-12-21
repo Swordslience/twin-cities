@@ -1,5 +1,5 @@
 import fs from 'node:fs';import sharp from 'sharp';
-const [a,b]=process.argv.slice(2);const root=t=>'r29qa/'+t+'/';const rows=t=>JSON.parse(fs.readFileSync(root(t)+'results.json')).rows;
+const [a,b]=process.argv.slice(2);const root=t=>'r30qa/'+t+'/';const rows=t=>JSON.parse(fs.readFileSync(root(t)+'results.json')).rows;
 const orig=new Map(rows(a).map(x=>[x.id,x.state]));const diff=[];
 for(const {id,state} of rows(b)){
 const src=orig.get(id);if(!src||!fs.existsSync(root(a)+id+'.png')||!fs.existsSync(root(b)+id+'.png'))continue;

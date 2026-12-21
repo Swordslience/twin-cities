@@ -4,9 +4,9 @@ import path from 'node:path';
 import {chromium} from 'playwright-core';
 
 const [tag='baseline',ver='28',tier='baked',mode='shots',w='1920',...extra]=process.argv.slice(2);
-const width=+w,height=Math.round(width*9/16),root=path.resolve('dist'+ver),dest=path.resolve('r29qa/'+tag);
+const width=+w,height=Math.round(width*9/16),root=path.resolve('dist'+ver),dest=path.resolve('r30qa/'+tag);
 if(!/^[a-zA-Z0-9_-]+$/.test(tag)||!/^\d+[abc]?$/.test(ver))throw Error('Use a simple test name and version number');
-if(fs.existsSync(dest+'/results.json'))throw Error('Use a new tag to keep the old results');
+if(fs.existsSync(dest+'/results.json')||tag.startsWith('pair')&&fs.existsSync(dest+'Full/results.json'))throw Error('Use a new tag to keep the old results');
 fs.mkdirSync(dest,{recursive:true});
 const server=http.createServer((req,res)=>{
  const raw=decodeURIComponent(new URL(req.url,'http://localhost').pathname);
@@ -76,6 +76,22 @@ try{
      await page.mouse.move(width/2,height/2);await page.mouse.down();await page.mouse.move(width*.61,height*.56,{steps:28});await page.mouse.up();await page.mouse.wheel(0,idx%2?-280:200);await sleep(500)
     }
     if(mode==='shots'||mobile||mode==='stress'&&idx<4)await page.screenshot({path:dest+'/'+(mode==='stress'?idx+'-':'')+id+'.png'});
+    if(mode==='shots'&&tag.startsWith('pair')){
+      const ref=dest+'Full';fs.mkdirSync(ref,{recursive:true});
+      const snapA=await snap();
+      const toggle=on=>page.evaluate(async on=>{
+        const api=window.__TWIN_CITIES__;
+        api.referenceMirror(on);
+        for(let k=0;k<4;k++)await new Promise(resolve=>requestAnimationFrame(resolve));
+      },on);
+      await toggle(true);
+      const snapB=await snap();
+      if(snapB.draw<=snapA.draw||snapB.motion||snapA.motion||snapB.cam.some((x,i)=>Math.abs(x-snapA.cam[i])>1e-5))throw Error('camera not settled '+id);
+      await page.screenshot({path:ref+'/'+id+'.png'});
+      const file=ref+'/results.json',refs=fs.existsSync(file)?JSON.parse(fs.readFileSync(file)):{rows:[]};
+      refs.rows.push({id,state:snapB});fs.writeFileSync(file,JSON.stringify(refs));
+      await toggle(false);
+    }
     if(mode==='profile'){
       const a=await page.evaluate(()=>window.__TWIN_CITIES__.drawStats(10000));
       const fresh=a.top.filter(r=>!seen.has(r.key));fresh.forEach(r=>seen.add(r.key));fs.writeFileSync(dest+'/'+id+'.json',JSON.stringify({fresh,...a}));log('new',fresh.length,fresh.slice(0,7).map(x=>x.key).join(' ').slice(0,320))
@@ -102,7 +118,7 @@ try{
       await sleep(430);
       const state=await snap();
       log('stress',n+1,id,state.mood,state.nightLights,state.lost,state.gl,state.shadows);
-      if(state.id!==id||state.gl||state.lost||state.mood!==mood||ver.startsWith('29')&&state.nightLights!==(mood==='night'?9:0))throw Error('stress '+JSON.stringify(state));
+      if(state.id!==id||state.gl||state.lost||state.mood!==mood||(ver.startsWith('29')||ver.startsWith('30'))&&state.nightLights!==(mood==='night'?9:0))throw Error('stress '+JSON.stringify(state));
       stress.push({state,ms:Date.now()-before});fs.writeFileSync(dest+'/stress.json',JSON.stringify(stress,null,2));
       if(n<4)await page.screenshot({path:dest+'/'+id+'-'+mood+'.png'});
     }
