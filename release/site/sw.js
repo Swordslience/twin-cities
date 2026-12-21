@@ -4,7 +4,8 @@ const root=self.registration.scope,store='twin17@'+root+'|objects';
 self.addEventListener('install',e=>e.waitUntil(self.skipWaiting()));
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('message',e=>{
- if(e.data==='tc-version')e.ports[0]?.postMessage({id:release.id,root})
+ if(e.data==='tc-version')e.ports[0]?.postMessage({id:release.id,root});
+ if(e.data==='tc-claim')e.waitUntil(self.clients.claim())
 });
 self.addEventListener('fetch',e=>{
  const req=e.request;

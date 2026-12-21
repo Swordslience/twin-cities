@@ -22,7 +22,7 @@ function showVersion(){
  const el=$('ver');if(!el)return;
  const isRome=$('city').value==='rome';
  const hw=file?'本机直开版':isRome?'桌面端 / 手机：古罗马篇可选「最高画质」或「轻量模式」':(window.TCPhone?'手机 / 触控设备：默认标准贴图':'电脑 / 核显笔记本：'+(window.TCDesktopBaked?'默认贴图模式（高清版），也可在选档页切换':'可在选档页选「贴图模式（高清版）」'));
- el.textContent='版本 R30.2　·　资源清单 '+BOOK.id.slice(0,8)+'　·　'+hw;
+ el.textContent='版本 R30.2.1　·　资源清单 '+BOOK.id.slice(0,8)+'　·　'+hw;
 }
 syncTier();showVersion();
 // Entry pages no longer carry a quality preset: every chapter asks the visitor to pick a tier on arrival.
@@ -58,14 +58,29 @@ const ctrlBase=ctrl?ctrl.scriptURL.split('?')[0].replace(/\/[^/]*$/,''):'';
 // 嵌套在更大的站点（例如 /history/）下时，父级 SW 仍算“祖先”而不是外来冲突：
 // 照常注册本目录 ./sw.js，由本 SW 的 clients.claim() 接管本目录页面。
 const foreign=!!(ctrl&&ctrl.scriptURL.split('?')[0]!==swURL&&!(swURL.startsWith(ctrlBase+'/')));
-const registration=enabled&&!foreign?navigator.serviceWorker.register('./sw.js?v='+encodeURIComponent(BOOK.release),{scope:'./',updateViaCache:'none'}).catch(()=>null):null;
-if(registration){registration.then(r=>r&&r.update&&r.update()).catch(()=>{});}
+let registrationPromise=null;
+function ensureRegistration(){
+ if(!enabled||foreign)return Promise.resolve(null);
+ if(registrationPromise)return registrationPromise;
+ registrationPromise=navigator.serviceWorker.register('./sw.js?v='+encodeURIComponent(BOOK.release),{scope:'./',updateViaCache:'none'}).then(r=>{try{r.update&&r.update().catch(()=>{})}catch{}return r}).catch(()=>{registrationPromise=null;return null});
+ return registrationPromise
+}
+const registration=ensureRegistration();
+// 强制刷新（Ctrl+F5）会让当前页面绕过 SW，controller 为空但注册仍处于 active；
+// 主动让已激活的 SW 执行 clients.claim()，避免页面永远等不到 controller。
+function claimControl(reg){
+ const sw=reg&&reg.active;
+ if(sw){try{sw.postMessage('tc-claim')}catch{}}
+}
+registration.then(r=>{if(r&&!foreign)claimControl(r)}).catch(()=>{});
 async function connected(){
  if(!enabled||foreign)return false;
  if(await matches())return true;
- await Promise.race([registration,new Promise(ok=>setTimeout(ok,3500))]);
+ const reg=await Promise.race([ensureRegistration(),new Promise(ok=>setTimeout(()=>ok(null),3500))]);
+ claimControl(reg);
  for(let i=0;i<18;i++){
    if(await matches())return true;
+   if(i%2===0)claimControl(reg);
    await new Promise(ok=>setTimeout(ok,150))
  }
  return false
