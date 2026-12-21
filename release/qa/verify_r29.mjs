@@ -11,7 +11,9 @@ const out=path.resolve(process.argv[2]),read=p=>fs.readFileSync(path.join(out,p)
 const book=JSON.parse(read('book.js').toString().split('self.BOOK=')[1].slice(0,-1));
 const ix=JSON.parse(read('shared/index.js').toString().split('window.TC_INDEX=')[1].slice(0,-1));
 const catalog=JSON.parse(fs.readFileSync(fileURLToPath(new URL('../files.json',import.meta.url))));
-assert.deepEqual(ix,catalog);
+const expected=structuredClone(catalog);
+for(const k of Object.keys(expected.uploads))if(/-balanced$/.test(k))delete expected.uploads[k];
+assert.deepEqual(ix,expected);
 const hd=ix.uploads['beijing-baked-hd'],baked=ix.uploads['beijing-baked'],ultra=ix.uploads['beijing-ultra'];
 assert.deepEqual(hd.start,baked.start);
 assert.deepEqual(hd.sky,baked.sky);
@@ -25,7 +27,7 @@ for(const [p,[n,h]] of Object.entries(book.files)){
   const raw=read(p);assert.equal(raw.length,n,p);
   assert.equal(createHash('sha256').update(raw).digest('hex'),h,p);
 }
-for(const [key,cfg] of Object.entries(ix.uploads)){
+for(const [key,cfg] of Object.entries(expected.uploads)){
   const list=Object.values(book.editions[key]).flat(),all=new Set(list);
   assert.equal(list.length,all.size,'duplicate offline URL '+key);
   for(const id of [...Object.values(cfg.base),...cfg.start.map(x=>x.id),...Object.values(cfg.near),cfg.sky?.id].filter(Boolean)){

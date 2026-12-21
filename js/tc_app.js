@@ -1181,17 +1181,20 @@ btnAudio?.addEventListener('click', async () => {
   updateAudioBtn();
 });
 
-const tierLabels = { baked: '🖼 贴图模式', ultra: '🏔 最高画质', balanced: '⚖ 均衡模式', fast: '⚡ 轻量模式' };
-const tierShort = { baked: '贴图模式', ultra: '最高画质', balanced: '均衡模式', fast: '轻量模式' };
-const tierOrder = ['ultra', 'baked', 'balanced', 'fast'];
+const tierLabels = { 'baked-hd': '🖼 贴图模式（高清版）', baked: '🖼 贴图模式', ultra: '🏔 最高画质', fast: '⚡ 轻量模式' };
+const tierShort = { 'baked-hd': '贴图模式（高清版）', baked: '贴图模式', ultra: '最高画质', fast: '轻量模式' };
+const tierOrder = ['ultra', 'baked-hd', 'baked', 'fast'];
 if (btnQuality) {
-  btnQuality.textContent = tierLabels[QUALITY_TIER];
-  btnQuality.title = `当前：${tierShort[QUALITY_TIER]}。点击切换下一档画质`;
+  const currentTier = TC.tier || QUALITY_TIER;
+  btnQuality.textContent = tierLabels[currentTier] || tierLabels[QUALITY_TIER];
+  btnQuality.title = `当前：${tierShort[currentTier] || tierShort[QUALITY_TIER]}。点击切换下一档画质`;
   btnQuality.addEventListener('click', () => {
     if(TC.fixed)return;
+    const current = TC.tier || QUALITY_TIER;
     const choices=tierOrder.filter(t=>TC.choices().includes(t));
-    if(choices.length<=1){btnQuality.textContent='离线 · '+tierLabels[QUALITY_TIER];return}
-    const next=choices[(choices.indexOf(QUALITY_TIER)+1)%choices.length];
+    if(choices.length<=1){btnQuality.textContent='离线 · '+(tierLabels[current] || tierLabels[QUALITY_TIER]);return}
+    const at = choices.indexOf(current);
+    const next=choices[(at < 0 ? 0 : at + 1) % choices.length];
     const url = new URL(window.location.href);
     url.searchParams.set('quality', next);
     url.searchParams.set('shot', currentShotId);
@@ -1643,12 +1646,12 @@ menu.addEventListener('click',e=>{if(e.target===menu)menu.close()});
 const tools=$id('tools-toggle');tools.onclick=()=>{const on=document.body.classList.toggle('tools-open');tools.setAttribute('aria-expanded',String(on))};
 document.querySelector('.top-actions').addEventListener('click',()=>document.body.classList.remove('tools-open'));
 $id('chapter-cover').href='../index.html?city='+TC.city;
-$id('atlas-button').onclick=()=>location.assign('../atlas/index.html?city='+TC.city+'&shot='+currentShotId+'&quality='+TC.quality);
+$id('atlas-button').onclick=()=>location.assign('../atlas/index.html?city='+TC.city+'&shot='+currentShotId+'&quality='+(TC.tier||TC.quality));
 $id('btn-thermal').textContent='双城对读';$id('btn-thermal').title='打开轻量对读页';
-$id('btn-quality').textContent=({baked:'🧱 均衡模式（贴图版）',fast:'⚡ 轻量模式',balanced:'⚖ 均衡模式',ultra:'🏔 最高画质'})[QUALITY_TIER];
+$id('btn-quality').textContent=({'baked-hd':'🖼 贴图模式（高清版）',baked:'🖼 贴图模式',fast:'⚡ 轻量模式',ultra:'🏔 最高画质'})[TC.tier||QUALITY_TIER]||'🏔 最高画质';
 if(TC.fixed){
   for(const id of ['btn-quality','btn-thermal','btn-pano'])$id(id).style.setProperty('display','none','important');
-  $id('chapter-cover').href='../atlas/index.html?city='+TC.city+'&quality='+TC.quality;
+  $id('chapter-cover').href='../atlas/index.html?city='+TC.city+'&quality='+(TC.tier||TC.quality);
   $id('chapter-cover').textContent='‹ 本章图览';
 }
 if(!BJ){$id('btn-pano').hidden=true;$id('btn-pano').style.display='none'}
@@ -1789,7 +1792,7 @@ function animate() {
   fpsFrames++;
   fpsAccum += Math.min(frameTime,.15);
   if (fpsAccum >= 0.6) {
-    if (fpsBadge&&!idle&&TC.motion) fpsBadge.textContent = `${Math.round(fpsFrames / fpsAccum)} FPS · ${tierShort[QUALITY_TIER]||QUALITY_TIER.toUpperCase()}`;
+    if (fpsBadge&&!idle&&TC.motion) fpsBadge.textContent = `${Math.round(fpsFrames / fpsAccum)} FPS · ${tierShort[TC.tier||QUALITY_TIER]||(TC.tier||QUALITY_TIER).toUpperCase()}`;
     fpsFrames = 0; fpsAccum = 0;
   }
 }

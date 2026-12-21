@@ -7,7 +7,7 @@ const v=$('views'),img=$('image');rows.forEach((r,i)=>v.add(new Option((i+1)+'�
 let i=Math.max(0,rows.findIndex(s=>s.id===q.get('shot')));
 function change(d){i=(i+d+rows.length)%rows.length;const s=rows[i];v.value=i;img.src='view/'+s.id+'.webp';img.alt=s.label;$('title').textContent=s.title;
 $('text').textContent=s.sub;$('pos').textContent=(city==='rome'?'古罗马分场预览':'北京中轴')+'　 /　场景图览　'+(i+1)+' / '+rows.length+'　·　点击画面放大';
-const target=new URL('../'+city+'/index.html',location.href);target.searchParams.set('shot',s.id);if(['fast','balanced','ultra','baked'].includes(q.get('quality')))target.searchParams.set('quality',q.get('quality'));$('scene').href=target; 
+const target=new URL('../'+city+'/index.html',location.href);target.searchParams.set('shot',s.id);if(['fast','ultra','baked','baked-hd'].includes(q.get('quality')))target.searchParams.set('quality',q.get('quality'));$('scene').href=target; 
 q.set('shot',s.id);try{history.replaceState(null,'','?'+q)}catch{}
 }
 change(0);v.onchange=()=>change(+v.value-i);$('prev').onclick=()=>change(-1);$('next').onclick=()=>change(1);

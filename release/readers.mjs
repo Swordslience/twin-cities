@@ -36,6 +36,7 @@ book.release=checksum(JSON.stringify([worker,guard,catalog,...[...core,'beijing/
 write('index.html',read('index.html').toString().replace('<script src="book.js"></script><script src="shared/portal.js"></script>',()=>'<script>'+guard.replace('__TC_RELEASE__',book.release)+'</script>'));
 const add=k=>{if(!book.files[k]){let buf=read(k);book.files[k]=[buf.length,checksum(buf)]}return k};
 for(const [key,cfg] of Object.entries(catalog.uploads)){
+ if(/-balanced$/.test(key))continue; // R29.2: 均衡档暂时下线，不再写入站点资源清单
  const city=key.split('-')[0],common=core.concat(city+'/index.html',pairs,shots.filter(s=>s.mode===city).map(s=>view(s.id)));
  const seen=new Set(),groups={};
  const group=(name,items)=>{let a=items.filter(k=>!seen.has(k)&&seen.add(k)).map(add);if(a.length)groups[name]=a};

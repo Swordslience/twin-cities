@@ -7,7 +7,7 @@ const html=read(fs.existsSync(src+'/release/template.html')?src+'/release/templa
 const {SHOTS}=await import(pathToFileURL(src+'/data/twin_cities_lore.js'))
 write('shared/chapters.js','window.CHAPTERS='+JSON.stringify(SHOTS.filter(s=>['beijing','rome'].includes(s.mode)).map(({mode,id,label,title,sub})=>({mode,id,label,title,sub})))+';')
 write('shared/cinema.css',read(src+'/css/cinema.css')+'\n'+read('stage.css'))
-write('shared/index.js','window.TC_INDEX='+read('files.json')+';');
+write('shared/index.js','window.TC_INDEX='+JSON.stringify((()=>{const c=JSON.parse(read('files.json'));for(const k of Object.keys(c.uploads))if(/-balanced$/.test(k))delete c.uploads[k];return c})())+';');
 write('shared/boot.js',read('boot.js'))
 const sha=f=>createHash('sha256').update(fs.readFileSync(path.join(out,f))).digest('hex');
 const hashes=Object.fromEntries(['shared/index.js','shared/boot.js','shared/stage.js'].map(f=>[f,sha(f)]));
