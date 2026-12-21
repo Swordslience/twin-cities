@@ -1,14 +1,28 @@
 (()=>{
 'use strict';
 const $=i=>document.getElementById(i),param=new URLSearchParams(location.search),file=location.protocol==='file:',root=new URL('./',location.href).href;
-const scope='twin17@'+root,local=scope+'|objects',ledger=scope+'|sets',dial=$('storage'),tiers=['fast','balanced','ultra','baked'],labels={fast:'轻量模式',balanced:'均衡画质',ultra:'最高画质',baked:'贴图模式'};
+const scope='twin17@'+root,local=scope+'|objects',ledger=scope+'|sets',dial=$('storage'),tiers=['fast','balanced','ultra','baked','baked-hd'],labels={fast:'轻量模式',balanced:'均衡画质',ultra:'最高画质',baked:'贴图模式','baked-hd':'高清贴图'};
 let readySet=new Set(),running=false,generation=0,controller,stopRequested=false,paintTimer=0;const partial=new Map();
 const hash=p=>p==='book.js'?BOOK.id:BOOK.files[p][1],size=p=>p==='book.js'?0:BOOK.files[p][0],key=p=>root+'.cached/'+hash(p),idx=k=>root+'.sets/'+k;
-const bakedKey=window.TCDesktopBaked&&BOOK.editions['beijing-baked-hd']?'beijing-baked-hd':'beijing-baked';
-const edition=()=>$('city').value==='beijing'&&$('tier').value==='baked'?bakedKey:$('city').value+'-'+$('tier').value,mb=n=>(n/1e6).toFixed(1)+' MB';
-$('city').value=param.get('city')==='rome'?'rome':'beijing';$('tier').value=$('city').value==='beijing'?'baked':'balanced';
-function syncTier(){const isRome=$('city').value==='rome',opt=$('tier').querySelector('option[value="baked"]');if(opt){opt.disabled=isRome;opt.hidden=isRome}if(isRome&&$('tier').value==='baked')$('tier').value='balanced'}
-syncTier();
+const hasHd=!!BOOK.editions['beijing-baked-hd'];
+const bakedKey=window.TCDesktopBaked&&hasHd?'beijing-baked-hd':'beijing-baked';
+const sizeOf=id=>Object.values(BOOK.editions[id]||[]).flat().reduce((n,p)=>n+size(p),0);
+const edition=()=>{const city=$('city').value,tier=$('tier').value;return city==='beijing'&&(tier==='baked'||tier==='baked-hd')?'beijing-'+tier:city+'-'+tier};
+const mb=n=>(n/1e6).toFixed(1)+' MB';
+$('city').value=param.get('city')==='rome'?'rome':'beijing';
+$('tier').value=$('city').value==='beijing'?(window.TCDesktopBaked&&hasHd?'baked-hd':'baked'):'balanced';
+function syncTier(){
+ const isRome=$('city').value==='rome',phone=!!window.TCPhone,noHd=!isRome&&(!hasHd||phone);
+ for(const v of ['baked','baked-hd']){const opt=$('tier').querySelector('option[value="'+v+'"]');if(opt){const off=isRome||(v==='baked-hd'&&noHd);opt.disabled=off;opt.hidden=off}}
+ if(isRome&&$('tier').value.startsWith('baked'))$('tier').value='balanced';
+ if($('city').value==='beijing'&&$('tier').value==='baked-hd'&&noHd)$('tier').value='baked';
+}
+function showVersion(){
+ const el=$('ver');if(!el)return;
+ const hw=file?'本机直开版':(window.TCPhone?'手机 / 触控设备：默认标准贴图':'桌面端：'+(window.TCDesktopBaked?'已自动识别独显，默认高清贴图':'未自动识别独显，可在下拉中手动选「贴图模式 · 高清」'));
+ el.textContent='版本 R29.1　·　资源清单 '+BOOK.id.slice(0,8)+'　·　'+hw;
+}
+syncTier();showVersion();
 // Entry pages no longer carry a quality preset: every chapter asks the visitor to pick a tier on arrival.
 function link(){
  for(const city of ['beijing','rome']){
@@ -17,8 +31,9 @@ function link(){
  $(a).href=city+'/index.html?shot='+(city==='beijing'?'fc_joint':'rm_colosseum');
  $(city).parentNode.querySelector('a[href^="atlas"]').href='atlas/index.html?city='+city;
  }
- const summary=Array.from(readySet,k=>(k.startsWith('beijing')?'北京 · ':'古罗马 · ')+labels[k.split('-')[1]]).join('、');
- $('note').textContent=file?'本机离线版　·　解压后可直接使用。进入章节后自己选一档画质，老电脑可以选轻量模式，图览无需 3D 显卡。':summary?'已缓存　·　'+summary+'。进入章节后仍可自选画质；断网时请选已缓存的档位。':(bakedKey.endsWith('-hd')?'桌面高清贴图版首次载入约 ':'贴图模式（手机 / 核显 / 旧电脑主推）首次载入约 ')+mb(Object.values(BOOK.editions[bakedKey]||BOOK.editions['beijing-balanced']).flat().reduce((n,p)=>n+size(p),0))+'，最高画质约 '+mb(Object.values(BOOK.editions['beijing-ultra']).flat().reduce((n,p)=>n+size(p),0))+'。建议先用右上角「课前缓存」整档下载；手机或核显优先选贴图模式。';
+ const summary=Array.from(readySet,k=>{const city=k.startsWith('beijing')?'北京':'古罗马',t=k.replace(/^(beijing|rome)-/,''),label=t==='baked-hd'?'高清贴图':(labels[t]||t);return city+' · '+label}).join('、');
+ const base=hasHd?`桌面独显可选「贴图模式 · 高清」（约 ${mb(sizeOf('beijing-baked-hd'))}），手机 / 核显选「贴图模式」（约 ${mb(sizeOf('beijing-baked'))}）`:`贴图模式约 ${mb(sizeOf('beijing-baked'))}`;
+ $('note').textContent=file?'本机离线版　·　解压后可直接使用。进入章节后自己选一档画质，老电脑可以选轻量模式，图览无需 3D 显卡。':summary?'已缓存　·　'+summary+'。进入章节后仍可自选画质；断网时请选已缓存的档位。':`${base}，最高画质约 ${mb(sizeOf('beijing-ultra'))}。建议先用右上角「课前缓存」整档下载；想试桌面高清贴图，请在缓存下拉中选「贴图模式 · 高清」。`;
 }
 link();
 const enabled=!file&&window.isSecureContext&&'caches' in window&&'serviceWorker' in navigator;
@@ -26,7 +41,7 @@ const enabled=!file&&window.isSecureContext&&'caches' in window&&'serviceWorker'
 const swURL=root+'sw.js';
 async function matches(){
  const sw=navigator.serviceWorker.controller;
- if(!sw||sw.scriptURL!==swURL)return false;
+ if(!sw||sw.scriptURL.split('?')[0]!==swURL)return false;
  return new Promise(resolve=>{
    const channel=new MessageChannel();
    const stop=value=>{clearTimeout(timer);channel.port1.close();resolve(value)};
@@ -36,11 +51,12 @@ async function matches(){
  })
 }
 const ctrl=enabled&&navigator.serviceWorker.controller;
-const ctrlBase=ctrl?ctrl.scriptURL.replace(/\/[^/]*$/,''):'';
+const ctrlBase=ctrl?ctrl.scriptURL.split('?')[0].replace(/\/[^/]*$/,''):'';
 // 嵌套在更大的站点（例如 /history/）下时，父级 SW 仍算“祖先”而不是外来冲突：
 // 照常注册本目录 ./sw.js，由本 SW 的 clients.claim() 接管本目录页面。
-const foreign=!!(ctrl&&ctrl.scriptURL!==swURL&&!(swURL.startsWith(ctrlBase+'/')));
-const registration=enabled&&!foreign?navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'}).catch(()=>null):null;
+const foreign=!!(ctrl&&ctrl.scriptURL.split('?')[0]!==swURL&&!(swURL.startsWith(ctrlBase+'/')));
+const registration=enabled&&!foreign?navigator.serviceWorker.register('./sw.js?v='+encodeURIComponent(BOOK.release),{scope:'./',updateViaCache:'none'}).catch(()=>null):null;
+if(registration){registration.then(r=>r&&r.update&&r.update()).catch(()=>{});}
 async function connected(){
  if(!enabled||foreign)return false;
  if(await matches())return true;
@@ -52,7 +68,9 @@ async function connected(){
  return false
 }
 if(enabled)navigator.serviceWorker.addEventListener('controllerchange',async()=>{
- if(await matches()){update().catch(()=>{});return}
+ if(await matches()){sessionStorage.removeItem('tc-sw-reload');update().catch(()=>{});return}
+ // 旧版 SW 刚被新版接管时自动刷新一次，避免页面停留在旧清单。
+ if(!sessionStorage.getItem('tc-sw-reload')){sessionStorage.setItem('tc-sw-reload','1');location.reload();return}
  readySet.clear();link();controller?.abort();
  $('note').textContent='缓存服务已变更。请刷新目录并重新检查课前缓存。';
  $('open').hidden=true;$('save').hidden=true
@@ -62,7 +80,7 @@ async function existing(){
 }
 async function update(){
  if(!enabled)return;if(!await matches()){readySet.clear();link();return}const hits=await existing(),c=await caches.open(ledger);readySet.clear();
- for(const [id,obj] of Object.entries(BOOK.editions))if((!id.startsWith('beijing-baked')||id===bakedKey)&&await c.match(idx(id))&&[...Object.values(obj).flat(),'book.js'].every(p=>hits.has(key(p))))readySet.add(id);
+ for(const [id,obj] of Object.entries(BOOK.editions))if(await c.match(idx(id))&&[...Object.values(obj).flat(),'book.js'].every(p=>hits.has(key(p))))readySet.add(id);
  link()
 }
 update().catch(()=>{});
@@ -94,8 +112,10 @@ async function menu(){
  paint(groups,hits);$('open').hidden=!file&&!readySet.has(id);
  if(readySet.has(id))$('save').hidden=true
 }
-const preview=()=>menu().catch(e=>$('status').textContent=e.message);
-$('city').onchange=()=>{syncTier();preview()};$('tier').onchange=preview;$('cache').onclick=()=>{const asked=param.get('tier');if(tiers.includes(asked)&&!($('city').value==='rome'&&asked==='baked'))$('tier').value=asked;dial.showModal();preview()};$('close').onclick=()=>dial.close();dial.oncancel=e=>{if(running)e.preventDefault()};
+const preview=()=>{showVersion();return menu().catch(e=>$('status').textContent=e.message)};
+$('city').onchange=()=>{syncTier();preview()};$('tier').onchange=preview;
+$('cache').onclick=()=>{const asked=param.get('tier');if(tiers.includes(asked)&&!($('city').value==='rome'&&asked.startsWith('baked'))&&!(asked==='baked-hd'&&(!hasHd||window.TCPhone)))$('tier').value=asked;dial.showModal();preview()};
+$('close').onclick=()=>dial.close();dial.oncancel=e=>{if(running)e.preventDefault()};
 async function remove(){
  const id=edition();if(!confirm('清除本章此档缓存？其他已缓存档位共用的内容会保留。'))return;
  busy(true);$('save').disabled=true;
