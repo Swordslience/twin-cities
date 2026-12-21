@@ -1181,9 +1181,9 @@ btnAudio?.addEventListener('click', async () => {
   updateAudioBtn();
 });
 
-const tierLabels = { 'baked-hd': '🖼 高清贴图', baked: '🖼 贴图模式', ultra: '🏔 最高画质', balanced: '⚖ 均衡模式', fast: '⚡ 轻量模式' };
-const tierShort = { 'baked-hd': '高清贴图', baked: '贴图模式', ultra: '最高画质', balanced: '均衡模式', fast: '轻量模式' };
-const tierOrder = ['ultra', 'baked-hd', 'baked', 'balanced', 'fast'];
+const tierLabels = { 'baked-hd': '🖼 贴图模式（高清版）', baked: '🖼 贴图模式', ultra: '🏔 最高画质', fast: '⚡ 轻量模式' };
+const tierShort = { 'baked-hd': '贴图模式（高清版）', baked: '贴图模式', ultra: '最高画质', fast: '轻量模式' };
+const tierOrder = ['ultra', 'baked-hd', 'baked', 'fast'];
 if (btnQuality) {
   const currentTier = TC.tier || QUALITY_TIER;
   btnQuality.textContent = tierLabels[currentTier] || tierLabels[QUALITY_TIER];
@@ -1648,7 +1648,7 @@ document.querySelector('.top-actions').addEventListener('click',()=>document.bod
 $id('chapter-cover').href='../index.html?city='+TC.city;
 $id('atlas-button').onclick=()=>location.assign('../atlas/index.html?city='+TC.city+'&shot='+currentShotId+'&quality='+(TC.tier||TC.quality));
 $id('btn-thermal').textContent='双城对读';$id('btn-thermal').title='打开轻量对读页';
-$id('btn-quality').textContent=({'baked-hd':'🖼 高清贴图',baked:'🧱 均衡模式（贴图版）',fast:'⚡ 轻量模式',balanced:'⚖ 均衡模式',ultra:'🏔 最高画质'})[TC.tier||QUALITY_TIER]||'🏔 最高画质';
+$id('btn-quality').textContent=({'baked-hd':'🖼 贴图模式（高清版）',baked:'🖼 贴图模式',fast:'⚡ 轻量模式',ultra:'🏔 最高画质'})[TC.tier||QUALITY_TIER]||'🏔 最高画质';
 if(TC.fixed){
   for(const id of ['btn-quality','btn-thermal','btn-pano'])$id(id).style.setProperty('display','none','important');
   $id('chapter-cover').href='../atlas/index.html?city='+TC.city+'&quality='+(TC.tier||TC.quality);
@@ -1791,7 +1791,7 @@ function animate() {
   fpsFrames++;
   fpsAccum += Math.min(frameTime,.15);
   if (fpsAccum >= 0.6) {
-    if (fpsBadge&&!idle&&TC.motion) fpsBadge.textContent = `${Math.round(fpsFrames / fpsAccum)} FPS · ${tierShort[QUALITY_TIER]||QUALITY_TIER.toUpperCase()}`;
+    if (fpsBadge&&!idle&&TC.motion) fpsBadge.textContent = `${Math.round(fpsFrames / fpsAccum)} FPS · ${tierShort[TC.tier||QUALITY_TIER]||(TC.tier||QUALITY_TIER).toUpperCase()}`;
     fpsFrames = 0; fpsAccum = 0;
   }
 }

@@ -1,10 +1,10 @@
 (async()=>{'use strict';TCGuard.booting=true;
 const $=id=>document.getElementById(id),q=new URLSearchParams(location.search),city=document.body.dataset.chapter,bj=city==='beijing';
 const mobile=bj&&!!window.TCPhone;
-// R29.1: 高清贴图版不再依赖自动检测，桌面端始终提供可手选的高清档；手机端仍只显示标准贴图档。
+// R29.2: 站内只保留 最高画质 / 贴图模式（高清版） / 贴图模式 / 轻量模式 四档；均衡档暂时下线。
 const hdAvailable=bj&&!mobile&&!!TC_INDEX.uploads['beijing-baked-hd'];
 const editionKey=t=>city+'-'+t;
-const known=['fast','balanced','ultra','baked',...(hdAvailable?['baked-hd']:[])].filter(t=>TC_INDEX.uploads[city+'-'+t]),fixed=known.length===1;
+const known=['fast','ultra','baked',...(hdAvailable?['baked-hd']:[])].filter(t=>TC_INDEX.uploads[city+'-'+t]),fixed=known.length===1;
 const root=new URL('../',location.href).href;
 let stored=[];
 function choices(){return !navigator.onLine&&stored.length?stored:known}
@@ -25,9 +25,8 @@ const checked=checkEditions().catch(()=>{});window.addEventListener('offline',()
 // No automatic tier: a chapter without an explicit, valid quality always opens the three-way chooser.
 const TIERS={
  ultra:{icon:'🏔',name:'最高画质',tag:'电脑 · RTX 3060 以上',desc:'原始模型与高清贴图，走兽、彩画、砖缝都保留原样。体积大、首次载入久一些，建议先做课前缓存。'},
- 'baked-hd':{icon:'🖼',name:'贴图模式 · 高清',tag:'桌面独显 · 原尺寸浮雕',desc:'保留宫城烘焙贴图，使用 4096 细节、高清近景、纪念堂雕塑和实时水面倒影；约 500 MB，需要较好的独立显卡，首次载入较慢。'},
+ 'baked-hd':{icon:'🖼',name:'贴图模式（高清版）',tag:'桌面独显 · 原尺寸浮雕',desc:'保留宫城烘焙贴图，使用 4096 细节、高清近景、纪念堂雕塑和实时水面倒影；约 500 MB，需要较好的独立显卡，首次载入较慢。'},
  baked:{icon:'🖼',name:'贴图模式',tag:'低配首选 · 手机 / 核显 / 旧电脑',desc:'把光影与古建细节预烘进高清贴图，保留彩绘、斗拱、石雕层次；不依赖强力显卡，画面接近最高画质，更适合手机和核显。'},
- balanced:{icon:'⚖',name:'均衡画质',tag:'标准电脑 / 备用档',desc:'模型适当精简、贴图压缩，画面依旧干净，适合普通笔记本和备用设备。'},
  fast:{icon:'⚡',name:'轻量模式',tag:'旧电脑 / 省流',desc:'只保留必需模型，打开最快，适合老旧设备或临时网络。'}
 };
 function tierMB(t){
@@ -48,8 +47,6 @@ try{
   can=true;
   const info=gl.getExtension('WEBGL_debug_renderer_info'),gpu=info&&gl.getParameter(info.UNMASKED_RENDERER_WEBGL)||'';
   weak=mobile||/SwiftShader|Basic Render|Intel.*HD Graphics|llvmpipe|Adreno|Mali/i.test(gpu)||navigator.hardwareConcurrency<=4||!gl.getExtension('EXT_color_buffer_float');
-  // 桌面均衡档按标准预算运行，不再吃弱设备降分辨率/关阴影；弱设备判断仅留给轻量模式兜底。
-  if(quality==='balanced'&&!mobile)weak=false;
   gl.getExtension('WEBGL_lose_context')?.loseContext()
  }
 }catch{}
@@ -89,8 +86,8 @@ function choose(offlineEmpty){
  `;
  const wrap=document.createElement('div');wrap.className='tc-choose';wrap.append(style);
  const label=bj?'北京篇 · 紫禁城中轴':'古罗马篇 · 永恒之城';
- const order=(bj?['ultra','baked-hd','baked','balanced','fast']:['ultra','baked','balanced','fast']).filter(t=>known.includes(t));
- const lead=offlineEmpty?'当前离线，本机还没有缓存任何画质。可以联网后刷新重新进入，或者现在先去「课前缓存」把需要的档位下载下来。':offline?'当前离线：只有标着「已缓存」的档位可以离线打开；未缓存的档位需要先联网或做课前缓存。':`${known.length} 档进入后随时能在场景右上角切换。桌面独显想试高清贴图选「贴图模式 · 高清」；手机、核显和旧电脑优先选「贴图模式」；想离线上课的话，可以先到首页做一次「课前缓存」。`;
+ const order=(bj?['ultra','baked-hd','baked','fast']:['ultra','fast']).filter(t=>known.includes(t));
+ const lead=offlineEmpty?'当前离线，本机还没有缓存任何画质。可以联网后刷新重新进入，或者现在先去「课前缓存」把需要的档位下载下来。':offline?'当前离线：只有标着「已缓存」的档位可以离线打开；未缓存的档位需要先联网或做课前缓存。':`${known.length} 档进入后随时能在场景右上角切换。桌面独显想试高清贴图选「贴图模式（高清版）」；手机、核显和旧电脑优先选「贴图模式」；想离线上课的话，可以先到首页做一次「课前缓存」。`;
  const intro=document.createElement('div');
  intro.innerHTML=`<div class="tc-kicker">双城纪 · ${label}</div><h2>先选一档画质再进入</h2><p class="tc-lead">${lead}</p>`;
  const grid=document.createElement('div');grid.className='tc-grid';
@@ -98,15 +95,15 @@ function choose(offlineEmpty){
   const info=TIERS[t];
   const mb=tierMB(t),cached=have.has(t);
   const b=document.createElement('button');b.type='button';b.className='tc-card'+(t==='ultra'?' tc-main':t==='baked-hd'||t==='baked'?' tc-baked-main':'');b.dataset.tier=t;
-  const badge=t==='ultra'?'桌面顶配 · 不压缩画质':t==='baked-hd'?'桌面独显 · 原尺寸浮雕':t==='baked'?'低配高清 · 主推':t==='balanced'?'标准备用':'最轻最快';
+  const badge=t==='ultra'?'桌面顶配 · 不压缩画质':t==='baked-hd'?'桌面独显 · 原尺寸浮雕':t==='baked'?'低配高清 · 主推':'最轻最快';
   b.innerHTML=`<span class="tc-badge">${info.icon} ${badge}</span><h3>${info.name}</h3><span class="tc-tag">${info.tag}</span><p>${info.desc}</p><span class="tc-meta"><span>首次传输约 ${mb} MB${cached?' · <b>已缓存</b>':''}</span><span class="tc-go">选这一档 →</span></span>`;
   b.onclick=()=>{const u=new URL(location.href);u.searchParams.set('quality',t);location.replace(u)};
   grid.append(b);
  }
  const foot=document.createElement('div');foot.className='tc-foot';
- const cacheTier=bj?(known.includes('baked-hd')?'baked-hd':'baked'):'balanced';
+ const cacheTier=bj?(known.includes('baked-hd')?'baked-hd':'baked'):'ultra';
  foot.innerHTML=`<a class="tc-cache" href="../index.html?cache=1&city=${city}&tier=${cacheTier}">↓ 先去课前缓存</a><a href="../atlas/index.html?city=${city}&shot=${poster}">🖼 先看图览</a><a href="../index.html">← 返回目录</a>`;
- const note=document.createElement('p');note.className='tc-note';note.textContent='课前缓存＝把整档模型和贴图提前存到本机，上课时不用等。桌面独显可选「贴图模式 · 高清」（保留 4096 细节与原尺寸浮雕）或「最高画质」；手机、核显和旧电脑优先选「贴图模式」；轻量模式仅作最低配兜底。';
+ const note=document.createElement('p');note.className='tc-note';note.textContent='课前缓存＝把整档模型和贴图提前存到本机，上课时不用等。站内保留四档：最高画质、贴图模式（高清版）、贴图模式、轻量模式。桌面独显优先选「贴图模式（高清版）」或「最高画质」；手机、核显和旧电脑优先选「贴图模式」；轻量模式仅作最低配兜底。';
  wrap.append(intro,grid,foot,note);
  overlay.replaceChildren(wrap);
 }
@@ -120,24 +117,7 @@ if(!fixed&&!navigator.onLine&&location.protocol!=='file:'){
 }
 // A tier without gzip can start on browsers that have WebGL 2 but no decompressor.
 const files=TC_INDEX.uploads[editionKey(selected)];
-// Phones on balanced keep the full scene geometry but use the light 512px PBR
-// surface set from the fast edition: the balanced 1024/1152px maps decode to
-// hundreds of MB of GPU textures and get the Safari tab killed on iPhone.
-let startGroups=files.start;
-if(mobile&&bj&&quality==='balanced'){
- const fk='assets/textures/pbr/',fast=TC_INDEX.uploads[city+'-fast'];
- const fg=fast?.start.find(g=>g.items.some(it=>it[0].startsWith(fk)));
- if(fg){
-  const rest=[];
-  for(const g of files.start){
-   const keep=g.items.filter(it=>!it[0].startsWith(fk));
-   if(keep.length===g.items.length)rest.push(g);
-   else if(keep.length)rest.push({id:g.id,items:keep});
-  }
-  rest.push({id:fg.id,items:fg.items.filter(it=>it[0].startsWith(fk))});
-  startGroups=rest;
- }
-}
+const startGroups=files.start;
 if(typeof window.DecompressionStream!=='function'){
  const ids=[...files.start.map(g=>g.id),...Object.values(files.base),...Object.values(files.near),files.sky?.id];
  if(ids.some(id=>id&&TC_INDEX.map[id].gzip)){can=false;fallback();return}

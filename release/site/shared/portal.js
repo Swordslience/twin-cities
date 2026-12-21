@@ -1,7 +1,7 @@
 (()=>{
 'use strict';
 const $=i=>document.getElementById(i),param=new URLSearchParams(location.search),file=location.protocol==='file:',root=new URL('./',location.href).href;
-const scope='twin17@'+root,local=scope+'|objects',ledger=scope+'|sets',dial=$('storage'),tiers=['fast','balanced','ultra','baked','baked-hd'],labels={fast:'轻量模式',balanced:'均衡画质',ultra:'最高画质',baked:'贴图模式','baked-hd':'高清贴图'};
+const scope='twin17@'+root,local=scope+'|objects',ledger=scope+'|sets',dial=$('storage'),tiers=['fast','ultra','baked','baked-hd'],labels={fast:'轻量模式',ultra:'最高画质',baked:'贴图模式','baked-hd':'贴图模式（高清版）'};
 let readySet=new Set(),running=false,generation=0,controller,stopRequested=false,paintTimer=0;const partial=new Map();
 const hash=p=>p==='book.js'?BOOK.id:BOOK.files[p][1],size=p=>p==='book.js'?0:BOOK.files[p][0],key=p=>root+'.cached/'+hash(p),idx=k=>root+'.sets/'+k;
 const hasHd=!!BOOK.editions['beijing-baked-hd'];
@@ -10,17 +10,19 @@ const sizeOf=id=>Object.values(BOOK.editions[id]||[]).flat().reduce((n,p)=>n+siz
 const edition=()=>{const city=$('city').value,tier=$('tier').value;return city==='beijing'&&(tier==='baked'||tier==='baked-hd')?'beijing-'+tier:city+'-'+tier};
 const mb=n=>(n/1e6).toFixed(1)+' MB';
 $('city').value=param.get('city')==='rome'?'rome':'beijing';
-$('tier').value=$('city').value==='beijing'?(window.TCDesktopBaked&&hasHd?'baked-hd':'baked'):'balanced';
+$('tier').value=$('city').value==='beijing'?(window.TCDesktopBaked&&hasHd?'baked-hd':'baked'):'ultra';
 function syncTier(){
  const isRome=$('city').value==='rome',phone=!!window.TCPhone,noHd=!isRome&&(!hasHd||phone);
  for(const v of ['baked','baked-hd']){const opt=$('tier').querySelector('option[value="'+v+'"]');if(opt){const off=isRome||(v==='baked-hd'&&noHd);opt.disabled=off;opt.hidden=off}}
- if(isRome&&$('tier').value.startsWith('baked'))$('tier').value='balanced';
- if($('city').value==='beijing'&&$('tier').value==='baked-hd'&&noHd)$('tier').value='baked';
+ if(isRome&&['baked','baked-hd'].includes($('tier').value))$('tier').value='ultra';
+ if(!isRome&&!['ultra','baked','baked-hd','fast'].includes($('tier').value))$('tier').value=(window.TCDesktopBaked&&hasHd)?'baked-hd':'baked';
+ if(!isRome&&$('tier').value==='baked-hd'&&noHd)$('tier').value='baked';
 }
 function showVersion(){
  const el=$('ver');if(!el)return;
- const hw=file?'本机直开版':(window.TCPhone?'手机 / 触控设备：默认标准贴图':'桌面端：'+(window.TCDesktopBaked?'已自动识别独显，默认高清贴图':'未自动识别独显，可在下拉中手动选「贴图模式 · 高清」'));
- el.textContent='版本 R29.1　·　资源清单 '+BOOK.id.slice(0,8)+'　·　'+hw;
+ const isRome=$('city').value==='rome';
+ const hw=file?'本机直开版':isRome?'桌面端 / 手机：古罗马篇可选「最高画质」或「轻量模式」':(window.TCPhone?'手机 / 触控设备：默认标准贴图':'桌面端：'+(window.TCDesktopBaked?'已自动识别独显，默认贴图模式（高清版）':'未自动识别独显，可在下拉中手动选「贴图模式（高清版）」'));
+ el.textContent='版本 R29.2　·　资源清单 '+BOOK.id.slice(0,8)+'　·　'+hw;
 }
 syncTier();showVersion();
 // Entry pages no longer carry a quality preset: every chapter asks the visitor to pick a tier on arrival.
@@ -31,9 +33,10 @@ function link(){
  $(a).href=city+'/index.html?shot='+(city==='beijing'?'fc_joint':'rm_colosseum');
  $(city).parentNode.querySelector('a[href^="atlas"]').href='atlas/index.html?city='+city;
  }
- const summary=Array.from(readySet,k=>{const city=k.startsWith('beijing')?'北京':'古罗马',t=k.replace(/^(beijing|rome)-/,''),label=t==='baked-hd'?'高清贴图':(labels[t]||t);return city+' · '+label}).join('、');
- const base=hasHd?`桌面独显可选「贴图模式 · 高清」（约 ${mb(sizeOf('beijing-baked-hd'))}），手机 / 核显选「贴图模式」（约 ${mb(sizeOf('beijing-baked'))}）`:`贴图模式约 ${mb(sizeOf('beijing-baked'))}`;
- $('note').textContent=file?'本机离线版　·　解压后可直接使用。进入章节后自己选一档画质，老电脑可以选轻量模式，图览无需 3D 显卡。':summary?'已缓存　·　'+summary+'。进入章节后仍可自选画质；断网时请选已缓存的档位。':`${base}，最高画质约 ${mb(sizeOf('beijing-ultra'))}。建议先用右上角「课前缓存」整档下载；想试桌面高清贴图，请在缓存下拉中选「贴图模式 · 高清」。`;
+ const summary=Array.from(readySet,k=>{const city=k.startsWith('beijing')?'北京':'古罗马',t=k.replace(/^(beijing|rome)-/,'');return city+' · '+(labels[t]||t)}).join('、');
+ const base=hasHd?`桌面独显可选「贴图模式（高清版）」（约 ${mb(sizeOf('beijing-baked-hd'))}），手机 / 核显选「贴图模式」（约 ${mb(sizeOf('beijing-baked'))}）`:`贴图模式约 ${mb(sizeOf('beijing-baked'))}`;
+ const fallbackNote=$('city').value==='rome'?`古罗马篇可选「最高画质」（约 ${mb(sizeOf('rome-ultra'))}）或「轻量模式」（约 ${mb(sizeOf('rome-fast'))}）；建议先用右上角「课前缓存」整档下载。`:`${base}，最高画质约 ${mb(sizeOf('beijing-ultra'))}。建议先用右上角「课前缓存」整档下载。`;
+ $('note').textContent=file?'本机离线版　·　解压后可直接使用。进入章节后自己选一档画质，老电脑可以选轻量模式，图览无需 3D 显卡。':summary?'已缓存　·　'+summary+'。进入章节后仍可自选画质；断网时请选已缓存的档位。':fallbackNote;
 }
 link();
 const enabled=!file&&window.isSecureContext&&'caches' in window&&'serviceWorker' in navigator;
@@ -80,6 +83,8 @@ async function existing(){
 }
 async function update(){
  if(!enabled)return;if(!await matches()){readySet.clear();link();return}const hits=await existing(),c=await caches.open(ledger);readySet.clear();
+ // R29.2: 均衡档暂时下线，顺手移除旧版本留下的均衡档缓存账本，避免被误认为仍在站内提供。
+ for(const old of ['beijing-balanced','rome-balanced'])await c.delete(idx(old));
  for(const [id,obj] of Object.entries(BOOK.editions))if(await c.match(idx(id))&&[...Object.values(obj).flat(),'book.js'].every(p=>hits.has(key(p))))readySet.add(id);
  link()
 }
