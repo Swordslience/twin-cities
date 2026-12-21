@@ -47,6 +47,9 @@ export function reflectionWindow(){
         x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
         depth=Math.min(depth,p.w);
       }
+      // 维护提醒：river 判定（404±62）与上面 .0336 / .0058 的覆盖量来自
+      // tc_sky_water.js 水面 Shader 的 smoothstep 与 spread/crossFlow/flow 系数。
+      // 修改这些水面参数或 wetBounds 时必须同步更新此处，并重跑 verify_ultra.mjs。
       // Unit surface normal, |noise| <= 1 per channel. The sum of spread,
       // crossFlow and flow is <= .0336 in the river and <= .0058 outside.
       // Projected depth and vertical distance each bound eye distance below.
