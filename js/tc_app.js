@@ -716,9 +716,11 @@ MODEL_SPECS.forEach((spec) => {
               const views=ids.map(id=>SHOTS.find(s=>s.id===id));
               // During a flight the middle-distance bronze and drip-edge batches can use
               // programs absent from both endpoints. These poses never enter the tour.
-              if(warmUltra || IS_BAKED && TC.rich)views.push(
+              if(warmUltra || (IS_BAKED && TC.rich))views.push(
                 {pos:[0,8,431],target:[0,3,334]},
-                {pos:[-359,24,443],target:[-359,15,471.145]},
+                {pos:[-359,24,443],target:[-359,15,471.145]}
+              );
+              if(IS_BAKED && TC.rich)views.push(
                 {pos:[-21,7,232],target:[-21,1,171],modern:true},
                 {pos:[-16,12,137],target:[-16,10,119],modern:true}
               );

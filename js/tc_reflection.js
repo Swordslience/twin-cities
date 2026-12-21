@@ -1,4 +1,5 @@
 import * as T from '../vendor/three/build/three.module.js';
+import {place,finish} from './tc_instance_rows.js';
 
 // A mirror texel can contribute only if the water shader reads it. Project the
 // actual openings through Water's texture matrix; never change that matrix,
@@ -74,6 +75,8 @@ export function reflectionWindow(){
 
 export function createWaterFilter(root,opens,canal){
   const window=reflectionWindow(),sphere=new T.Sphere(),hidden=[],trees=[],identity=new T.Matrix4();
+  const lastMatrix=new T.Matrix4();
+  let lastNear=-1,lastDistortion=-1,lastHeight=-1,serial=0;
   // Separate instance buffers keep the main and sun draw lists intact. Only
   // the mirror uses the smaller buffer. Preserve the source order and colours.
   function register(mesh,rows){
@@ -84,13 +87,21 @@ export function createWaterFilter(root,opens,canal){
     copy.instanceColor=new T.InstancedBufferAttribute(new Float32Array(3*mesh.instanceMatrix.count),3);
     copy.instanceColor.setUsage(T.DynamicDrawUsage);
     mesh.parent.add(copy);
-    trees.push({mesh,rows,copy,previous:[]});
+    trees.push({mesh,rows,copy});
   }
   function prepare(scene,eye){
     const uniforms=canal.material.uniforms;
-    if(!root.matrixWorld.equals(identity) || eye.view?.enabled || eye.filmOffset || eye.position.y<=eye.near*1.6+.3 ||
+    if(!eye.isPerspectiveCamera || !root.matrixWorld.equals(identity) || eye.view?.enabled || eye.filmOffset || eye.position.y<=eye.near*1.6+.3 ||
        !window.update(uniforms.textureMatrix.value,opens,canal.position.y,
           eye.position.y-canal.position.y,uniforms.distortionScale.value,eye.near))return;
+    // The ripple phases change the sampled texels, never the conservative envelope.
+    // A shadow refresh can still change the source instance list for a fixed eye.
+    if(!lastMatrix.equals(uniforms.textureMatrix.value)||lastNear!==eye.near||
+       lastDistortion!==uniforms.distortionScale.value||lastHeight!==eye.position.y){
+      lastMatrix.copy(uniforms.textureMatrix.value);
+      lastNear=eye.near;lastDistortion=uniforms.distortionScale.value;lastHeight=eye.position.y;
+      serial++;
+    }
     const stats=TC.renderStats;
     stats.filteredMirrors=(stats.filteredMirrors||0)+1;
     scene.traverseVisible(o=>{
@@ -104,27 +115,31 @@ export function createWaterFilter(root,opens,canal){
       if(!window.intersects(sphere)){hidden.push(o);o.visible=false;}
     });
     let skipped=0;
-    for(const {mesh,rows,copy,previous} of trees){
+    for(const batch of trees){
+      const {mesh,rows,copy}=batch;
       if(!mesh.visible || !mesh.count || !mesh.matrixWorld.equals(identity))continue;
-      let n=0,dirty=false;
-      for(let i=0;i<mesh.count;i++){
-        const row=rows[i];
-        if(!window.intersects(row.bound))continue;
-        if(previous[n]!==row){
-          copy.setMatrixAt(n,row.matrix);copy.setColorAt(n,row.color);
-          previous[n]=row;dirty=true;
+      if(batch.serial!==serial || batch.version!==mesh.instanceMatrix.version || batch.size!==mesh.count){
+        copy.count=0;
+        for(let i=0;i<mesh.count;i++){
+          const row=rows[i];
+          if(!window.intersects(row.bound))continue;
+          const slot=place(copy,row);
+          if(slot<0)continue;
+          copy.setMatrixAt(slot,row.matrix);copy.setColorAt(slot,row.color);
         }
-        n++;
+        finish(copy,false);
+        batch.serial=serial;batch.version=mesh.instanceMatrix.version;batch.size=mesh.count;
       }
-      if(dirty){copy.instanceMatrix.needsUpdate=true;copy.instanceColor.needsUpdate=true;}
-      if(n===mesh.count)continue;
-      skipped+=mesh.count-n;
+      copy.visible=false;
+      if(copy.count===mesh.count)continue;
+      skipped+=mesh.count-copy.count;
       hidden.push(mesh);mesh.visible=false;
-      copy.count=n;copy.visible=n>0;
+      copy.visible=copy.count>0;
     }
     stats.mirrorRowsSaved=(stats.mirrorRowsSaved||0)+skipped;
   }
   function render(mirror,renderer,scene,eye){
+    if(renderer.shadowMap.needsUpdate)return mirror.call(canal,renderer,scene,eye);
     const before=scene.onBeforeRender,visible=canal.visible;
     const target=renderer.getRenderTarget(),xr=renderer.xr.enabled,shadow=renderer.shadowMap.autoUpdate;
     // Water updates textureMatrix just before calling renderer.render on its

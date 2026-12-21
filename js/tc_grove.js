@@ -5,6 +5,7 @@ import * as T from '../vendor/three/build/three.module.js';
 export function createGrove(reflection){
   const groups=[],vp=new T.Matrix4(),view=new T.Frustum(),sphere=new T.Sphere();
   const old=new T.Matrix4(),world=new T.Matrix4();
+  const identity=new T.Matrix4();
   let previousShadow=true,previousWater=true;
   function add(root,part,sectors,stands,full){
     const entries=[];
@@ -38,12 +39,14 @@ export function createGrove(reflection){
     old.copy(vp);world.copy(root.matrixWorld);previousShadow=!!shadow;previousWater=water;
     view.setFromProjectionMatrix(vp);
     const level=-1.42*root.scale.y;
+    const local=reflection && identity.equals(world);
     let shown=0;
     for(const {mesh,entries,previous,full} of groups){
       let n=0,dirty=false;
       for(const row of entries){
         if(!full&&!row.stand.detail)continue;
-        sphere.copy(row.bound).applyMatrix4(world);
+        sphere.copy(row.bound);
+        if(!local)sphere.applyMatrix4(world);
         if(!view.intersectsSphere(sphere)&&!shadow?.intersectsSphere(sphere)){
           if(!water)continue;
           // Reflect the bounding sphere across the actual canal plane. Three's oblique
