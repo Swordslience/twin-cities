@@ -189,35 +189,44 @@ draco.setWorkerLimit(TC.weak?1:2);
 draco.setDecoderPath('vendor/three/jsm/libs/draco/gltf/');
 const gltfLoader = new GLTFLoader();
 gltfLoader.setDRACOLoader(draco);
-// On phones, decode embedded GLB images one at a time and cap them at 1024px
-// before they become ImageBitmaps. The square monument alone ships 11 4K-5K
-// maps (427 MB decoded RGBA); Safari kills the tab if they are decoded together.
-if(TC.mobile&&gltfLoader.textureLoader?.isImageBitmapLoader){
-  const cap=1024,tl=gltfLoader.textureLoader;
-  let chain=Promise.resolve();
-  tl.load=function(url,onLoad,onProgress,onError){
-    tl.manager?.itemStart?.(url);
-    const job=chain.then(async()=>{
-      try{
-        const res=await fetch(url,{credentials:tl.crossOrigin==='anonymous'?'same-origin':'include',headers:tl.requestHeader});
-        if(!res.ok)throw Error('图片载入失败 '+res.status);
-        const blob=await res.blob();
-        let bmp;
-        try{bmp=await createImageBitmap(blob,{premultiplyAlpha:'none',colorSpaceConversion:'none'})}
-        catch(_){bmp=await createImageBitmap(blob)}
-        if(Math.max(bmp.width,bmp.height)>cap){
-          const s=cap/Math.max(bmp.width,bmp.height),w=Math.max(1,Math.round(bmp.width*s)),h=Math.max(1,Math.round(bmp.height*s));
-          let small=null;
-          try{small=await createImageBitmap(bmp,{resizeWidth:w,resizeHeight:h,resizeQuality:'high',premultiplyAlpha:'none',colorSpaceConversion:'none'})}catch(_){}
-          if(!small){const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(bmp,0,0,w,h);small=c}
-          bmp.close?.();bmp=small;
-        }
-        onLoad?.(bmp);
-      }catch(e){onError?.(e)}
-      finally{tl.manager?.itemEnd?.(url)}
-    });
-    chain=job.catch(()=>{});
-  };
+// 手机端与高清低显存兼容档：逐个解码内嵌贴图并在上传 GPU 前降采样。
+// 老 Intel HD 核显共享显存有限，高清档的 4K-5K 浮雕/纪念堂贴图原样上传会超过显存上限导致上下文丢失。
+const texCap=TC.texCap??(TC.mobile?1024:(TC.hdLite?1024:0));
+window.__TC_TEX__={cap:texCap,loads:0,resized:0,failed:0,orig:[]};
+if(texCap){
+  // GLTFLoader 的 textureLoader 属于每次 parse 创建的 GLTFParser，必须通过 register 拿到真实实例。
+  gltfLoader.register(parser=>{
+    const tl=parser.textureLoader;
+    if(!tl?.isImageBitmapLoader)return {name:'tcTexCap'};
+    window.__TC_TEX__.isIB=true;
+    let chain=Promise.resolve();
+    tl.load=function(url,onLoad,onProgress,onError){
+      window.__TC_TEX__.loads++;
+      tl.manager?.itemStart?.(url);
+      const job=chain.then(async()=>{
+        try{
+          const res=await fetch(url,{credentials:tl.crossOrigin==='anonymous'?'same-origin':'include',headers:tl.requestHeader});
+          if(!res.ok)throw Error('图片载入失败 '+res.status);
+          const blob=await res.blob();
+          let bmp;
+          try{bmp=await createImageBitmap(blob,{premultiplyAlpha:'none',colorSpaceConversion:'none'})}
+          catch(_){bmp=await createImageBitmap(blob)}
+          if(Math.max(bmp.width,bmp.height)>texCap){
+            const s=texCap/Math.max(bmp.width,bmp.height),w=Math.max(1,Math.round(bmp.width*s)),h=Math.max(1,Math.round(bmp.height*s));
+            let small=null;
+            try{small=await createImageBitmap(bmp,{resizeWidth:w,resizeHeight:h,resizeQuality:'high',premultiplyAlpha:'none',colorSpaceConversion:'none'})}catch(_){}
+            if(!small){const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(bmp,0,0,w,h);small=c}
+            bmp.close?.();bmp=small;
+            window.__TC_TEX__.resized++;if(window.__TC_TEX__.orig.length<8)window.__TC_TEX__.orig.push([w,h,small?.width||0,small?.height||0]);
+          }
+          onLoad?.(bmp);
+        }catch(e){window.__TC_TEX__.failed++;onError?.(e)}
+        finally{tl.manager?.itemEnd?.(url)}
+      });
+      chain=job.catch(()=>{});
+    };
+    return {name:'tcTexCap'};
+  });
 }
 const stream=districtStream(gltfLoader,wake);
 const palaceCraft = BJ ? createPalaceCraft(bjGroup, matBank, QUALITY_TIER) : {update(){}};
@@ -238,7 +247,7 @@ const MODEL_SPECS = [
   { file: 'fc_outer_court.glb',        group: bjGroup, cast: true,  recv: true },
   { file: 'fc_inner_jingshan.glb',     group: bjGroup, cast: true,  recv: true },
   { file: 'fc_south_zuzhe.glb',        group: bjGroup, cast: true,  recv: true },
-  { file: 'fc_trees.glb',              group: bjGroup, cast: !IS_FAST && (!IS_BAKED||TC.rich), recv: true },
+  { file: 'fc_trees.glb',              group: bjGroup, cast: !IS_FAST && (!IS_BAKED||TC.rich) && !TC.hdLite, recv: true },
   // Eternal City of Ancient Rome (8 Epic GLBs)
   { file: 'rm_colosseum_epic.glb',     group: rmGroup, cast: true,  recv: true },
   { file: 'rm_forum_arch_pantheon.glb',group: rmGroup, cast: true,  recv: true },
@@ -429,7 +438,7 @@ function cullCells(now){
 }
 
 let updateWillows;
-const treeDraw=BJ && !TC.mobile && (HIGH||TC.rich) ? createGrove(skyEnv.reflection) : null;
+const treeDraw=BJ && !TC.mobile && (HIGH||TC.rich) && !TC.hdLite ? createGrove(skyEnv.reflection) : null;
 function instantiateGrove(root) {
   const sectorSize=146;
   const trees=[];
@@ -638,7 +647,7 @@ MODEL_SPECS.forEach((spec) => {
           if((IS_BAKED||IS_BALANCED_DESKTOP)&&BJ&&squareContext)mergeStaticRoot(squareContext,matBank);
           // R27 P0（R28 扩展到桌面均衡档）：加载遮罩内预取全部特写/近景陈设 LOD，并预热宫城近景材质分支与贴图。
           // R28 加固：相机/材质/瓦棱可见性统一在 finally 恢复并标脏阴影，任何异常都不会污染首帧状态。
-          const __doWarm = IS_BAKED && BJ && !TC.mobile;
+          const __doWarm = IS_BAKED && BJ && !TC.mobile && !TC.hdLite;
           if(__doWarm){
             const __sv={p:camera.position.clone(),q:camera.quaternion.clone(),t:controls.target.clone()};
             let __detailOn=false,__moved=false;
@@ -723,7 +732,7 @@ MODEL_SPECS.forEach((spec) => {
             if(loadStatusEl)loadStatusEl.textContent='正在准备宫城近景、树影与水面倒影…';
             await new Promise(done=>setTimeout(done,0));
           }
-          if(BJ && !TC.mobile && (IS_BAKED || IS_BALANCED_DESKTOP || warmUltra) && !TC.closing) {
+          if(BJ && !TC.mobile && !TC.hdLite && (IS_BAKED || IS_BALANCED_DESKTOP || warmUltra) && !TC.closing) {
             // R28 traces: incense/jialiang, carved fittings, pillars, willow and bracket pools.
             const ids=warmUltra ? ['fc_taihe','fc_courtyard','fc_steps','fc_eaves','fc_three_halls',
               'fc_taihemen','fc_knocker','fc_shenwumen','fc_corner','fc_beasts','fc_column','fc_kaogongji']
@@ -789,6 +798,20 @@ MODEL_SPECS.forEach((spec) => {
               }
             }
           }
+          if(TC.hdLite && BJ && !TC.closing){
+            // 低显存兼容：只做一次异步着色器编译，不预取全部近景、不做 18 机位/夜景预热。
+            if(loadStatusEl)loadStatusEl.textContent='正在编译高清场景…';
+            await yieldMain();
+            const target=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),mip=renderer.getActiveMipmapLevel();
+            try{
+              if(composer)renderer.setRenderTarget(composer.readBuffer);
+              await renderer.compileAsync(scene,camera);
+            }catch(_){
+            }finally{
+              renderer.setRenderTarget(target,face,mip);
+            }
+            await yieldMain();
+          }
           // Avoid retaining decoder scratch heaps during shader compilation and texture upload.
           // The parsed models, original texture dimensions and all cache entries stay intact.
           if(BJ&&!IS_FAST){
@@ -796,7 +819,7 @@ MODEL_SPECS.forEach((spec) => {
             await new Promise(done=>setTimeout(done,0));
           }
           if(TC.closing)return;
-          if((HIGH||TC.rich) && BJ && !TC.mobile){
+          if((HIGH||TC.rich) && BJ && !TC.mobile && !TC.hdLite){
             // RenderPass draws linear colour into the composer's buffer. Compiling against
             // the screen would cache different tone mapping and output-colour programs.
             const target=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),mip=renderer.getActiveMipmapLevel();
@@ -1508,7 +1531,7 @@ window.__TWIN_CITIES__ = {
   tier: QUALITY_TIER,
   baked: IS_BAKED,
   markShadowDirty: TC.markShadowDirty,
-  stats29: ()=>({...stats29,rich:!!TC.rich,nightLights:skyEnv.activeLamps()}),
+  stats29: ()=>({...stats29,rich:!!TC.rich,hdLite:!!TC.hdLite,nightLights:skyEnv.activeLamps()}),
   prof: ()=>{const out={};for(const k in __pf){const p=__pf[k];out[k]={n:p.n,avg:+(p.sum/p.n).toFixed(2),max:+p.max.toFixed(1)}}return out},
   profReset: ()=>{for(const k in __pf)delete __pf[k]},
   drawStats: (top = 20) => {

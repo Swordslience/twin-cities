@@ -37,7 +37,7 @@
    const h=document.createElement('h2');h.textContent=ready?'三维画面已中断':'本章未能载入';
    const p=document.createElement('p');p.textContent=String(reason?.message||reason).slice(0,158);
    const help=document.createElement('p');help.textContent=location.protocol==='file:'?'请完整解压离线包，保留原有文件夹。':'请联网刷新，或回到章节目录重新缓存本档。';
-   if(p.textContent.includes('图形上下文丢失'))help.textContent='请先关闭其他三维页面或占用显存的软件，再重新载入。也可直接切换图览。';
+   if(p.textContent.includes('图形上下文丢失'))help.textContent='显存或 C 盘剩余空间不足会导致中断。请先关闭其他三维页面/视频，并清理 C 盘至少数 GB 后再重新载入；也可直接切换图览。';
    const retry=document.createElement('button');retry.textContent='重新载入';retry.onclick=()=>location.reload();
    retry.style.cssText='padding:10px 20px;margin:16px;background:#e8d5a7;color:#182f2a;border:0;border-radius:6px;cursor:pointer';
    link.textContent='切换图览 ↗';

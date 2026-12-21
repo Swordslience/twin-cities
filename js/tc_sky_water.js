@@ -147,7 +147,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
   envGroup.add(dome);
 
   // Real HDR Sky PMREM Environment Map (Bronze, gilded copper vats, gold finials, brass door studs all gleam!)
-  const pmrem = (tier==='fast'||TC.mobile)?null:new THREE.PMREMGenerator(renderer);
+  const pmrem = (tier==='fast'||TC.mobile||TC.hdLite)?null:new THREE.PMREMGenerator(renderer);
   pmrem?.compileEquirectangularShader();
   const pmremScene = new THREE.Scene();
   pmremScene.add(new THREE.Mesh(new THREE.SphereGeometry(40, 20, 14), skyMat));
@@ -171,7 +171,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
   }
 
   let photoSky=null;
-  const daylightReady=!TC.files.sky ? Promise.resolve() : TC.register(TC.files.sky).then(()=>
+  const daylightReady=(TC.hdLite||!TC.files.sky) ? Promise.resolve() : TC.register(TC.files.sky).then(()=>
     new RGBELoader().loadAsync('assets/textures/kloofendal_48d.hdr').then(tex=>{
       tex.wrapS=THREE.RepeatWrapping;
       photoSky=tex;
@@ -335,7 +335,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
   // A single horizontal surface spans the moat and both rivers under the cut-out ground.
   const normals = new THREE.TextureLoader().load('assets/textures/waternormals.jpg');
   normals.wrapS = normals.wrapT = THREE.RepeatWrapping;
-  const size = tier === 'ultra' || TC.rich ? 1024 : (tier === 'fast' || TC.mobile ? 320 : 512);
+  const size = TC.hdLite ? 512 : (tier === 'ultra' || TC.rich ? 1024 : (tier === 'fast' || TC.mobile ? 320 : 512));
   const waterGeometry = new THREE.PlaneGeometry(900, 1680);
   const canal = new Water(waterGeometry, {
     textureWidth: size, textureHeight: size, waterNormals: normals,
@@ -501,7 +501,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
   sunLight.position.set(...MOODS.sunset.sunPos);
   sunLight.castShadow = renderer.shadowMap.enabled;
   if (sunLight.castShadow) {
-    const sSize = tier === 'ultra' || tier === 'baked' ? 4096 : (tier === 'fast' ? 1024 : 2048);
+    const sSize = TC.hdLite ? 2048 : (tier === 'ultra' || tier === 'baked' ? 4096 : (tier === 'fast' ? 1024 : 2048));
     sunLight.shadow.mapSize.set(sSize, sSize);
     sunLight.shadow.camera.near = 1;
     sunLight.shadow.camera.far = 5700;

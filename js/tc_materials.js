@@ -39,6 +39,16 @@ export class TwinCitiesMaterialBank {
         }
         // UV transforms stay per material. The same bitmap only needs one GPU upload
         // for each combination of sampler, format and color space.
+        // 高清低显存兼容档：材质库 diffuse 贴图封顶 1024，避免 4K/2K 图片在核显上叠满共享显存。
+        if(TC.hdLite){
+          const matCap=TC.texCap||1024;
+          const bw=bitmap.naturalWidth||bitmap.width,bh=bitmap.naturalHeight||bitmap.height;
+          if(Math.max(bw,bh)>matCap){
+            const s=matCap/Math.max(bw,bh),cw=Math.max(1,Math.round(bw*s)),ch=Math.max(1,Math.round(bh*s));
+            const cv=document.createElement('canvas');cv.width=cw;cv.height=ch;cv.getContext('2d').drawImage(bitmap,0,0,cw,ch);
+            bitmap=cv;
+          }
+        }
         textures[0].image = bitmap;
         for (const texture of textures) {
           texture.source = textures[0].source;

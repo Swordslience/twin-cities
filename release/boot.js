@@ -40,16 +40,23 @@ if(fixed)selected=known[0];
 // 渲染内核仍用 baked 表示贴图管线；是否启用高清资源由 TC.rich 单独传递。
 const isHd=selected==='baked-hd';
 const quality=isHd?'baked':selected;
-let can=false,weak=false;
+let can=false,weak=false,gpuName='';
 try{
  let c=document.createElement('canvas');const gl=c.getContext('webgl2');
  if(gl){
   can=true;
-  const info=gl.getExtension('WEBGL_debug_renderer_info'),gpu=info&&gl.getParameter(info.UNMASKED_RENDERER_WEBGL)||'';
-  weak=mobile||/SwiftShader|Basic Render|Intel.*HD Graphics|llvmpipe|Adreno|Mali/i.test(gpu)||navigator.hardwareConcurrency<=4||!gl.getExtension('EXT_color_buffer_float');
+  const info=gl.getExtension('WEBGL_debug_renderer_info'),gpu=(info&&gl.getParameter(info.UNMASKED_RENDERER_WEBGL)||'')+'';
+  gpuName=gpu;
+  weak=mobile||/SwiftShader|Basic Render|Intel.*(?:HD|UHD) Graphics|llvmpipe|Adreno|Mali/i.test(gpu)||navigator.hardwareConcurrency<=4||!gl.getExtension('EXT_color_buffer_float');
   gl.getExtension('WEBGL_lose_context')?.loseContext()
  }
 }catch{}
+// R30.2.2: 老 Intel HD/UHD 核显/软件渲染器显存与共享内存有限，高清档默认自动降载：
+// 全部贴图封顶 1024、跳过 18 机位/夜景预热与 HDR 环境球、关闭额外树影与低分辨率水面反射。
+// 仍保留贴图模式（高清版）的模型、烘焙贴图、近景陈设与基础光照。
+const lowGpu=/Intel.*(?:HD|UHD) Graphics|Microsoft Basic Render|SwiftShader|llvmpipe/i.test(gpuName);
+const hdLite=isHd&&(q.get('hd')==='lite'||q.get('hd')==='lite512'||mobile||lowGpu||(!/NVIDIA|AMD|Radeon|GeForce/i.test(gpuName)&&navigator.hardwareConcurrency<=2));
+const texCap=mobile?1024:(hdLite?(q.get('hd')==='lite512'||q.get('tex')==='512'?512:1024):0);
 const fallback=()=>{const url=new URL('../atlas/index.html',location.href);url.searchParams.set('city',city);if(q.get('shot'))url.searchParams.set('shot',q.get('shot'));if(known.includes(selected))url.searchParams.set('quality',selected);if(!can)url.searchParams.set('fallback','1');TCGuard.redirecting=true;location.replace(url)};
 if(!can||q.get('view')==='atlas'){fallback();return}
 const poster=(bj?/^(fc|sq)_[a-z_]+$/:/^rm_[a-z_]+$/).test(q.get('shot')||'')?q.get('shot'):bj?'fc_joint':'rm_panorama';
@@ -196,10 +203,27 @@ async function complete(){
  const worker=async()=>{while(todo.length){const id=todo.shift();if(!reserve.has(id))reserve.set(id,await get(id))}};
  await Promise.allSettled([worker(),worker(),worker()])
 }
-window.TC={rich:isHd,complete,mobile,enableAudio,firstFrame,city,bj,quality,tier:selected,weak,fixed,choices,files,receive,toURL,register,fail,fallback,
+window.TC={rich:isHd,hdLite,texCap,lowGpu,gpu:gpuName,complete,mobile,enableAudio,firstFrame,city,bj,quality,tier:selected,weak,fixed,choices,files,receive,toURL,register,fail,fallback,
  read:(path,near=false)=>{const id=(near?files.near:files.base)[key(path)];if(!id)throw Error('缺少模型 '+path);used.add(id);return reserve.has(id)?Promise.resolve(reserve.get(id)):get(id)},
  status:()=>({bytes:received,pending:pending.size})};
-$('cinema-canvas').addEventListener('webglcontextlost',e=>{e.preventDefault();if(!window.TC.closing)fail(Error('图形上下文丢失'))});
+$('cinema-canvas').addEventListener('webglcontextlost',e=>{
+ e.preventDefault();if(window.TC.closing)return;
+ // 高清档遇到驱动重置/显存不足时，自动用低显存兼容参数重载一次（仍保留高清模型与烘焙贴图）。
+ if(isHd&&!TC.hdLite){
+  try{
+   const u=new URL(location.href);u.searchParams.set('hd','lite');
+   location.replace(u);return
+  }catch(_){}
+ }
+ // 低显存兼容档仍丢失上下文：再降一级（贴图封顶 512）重载一次。
+ if(isHd&&TC.hdLite&&TC.texCap>512){
+  try{
+   const u=new URL(location.href);u.searchParams.set('hd','lite');u.searchParams.set('tex','512');
+   location.replace(u);return
+  }catch(_){}
+ }
+ fail(Error('图形上下文丢失'+(TC.hdLite?'（低显存兼容模式）':'')));
+});
 window.addEventListener('pagehide',ev=>{if(!ev.persisted){for(const url of blobs.values())URL.revokeObjectURL(url);blobs.clear()}});
 
 Promise.all(startGroups.filter(g=>g!==audioPack).map(register)).then(()=>script('shared/stage.js')).then(()=>{

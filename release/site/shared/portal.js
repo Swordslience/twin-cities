@@ -22,7 +22,7 @@ function showVersion(){
  const el=$('ver');if(!el)return;
  const isRome=$('city').value==='rome';
  const hw=file?'本机直开版':isRome?'桌面端 / 手机：古罗马篇可选「最高画质」或「轻量模式」':(window.TCPhone?'手机 / 触控设备：默认标准贴图':'电脑 / 核显笔记本：'+(window.TCDesktopBaked?'默认贴图模式（高清版），也可在选档页切换':'可在选档页选「贴图模式（高清版）」'));
- el.textContent='版本 R30.2.1　·　资源清单 '+BOOK.id.slice(0,8)+'　·　'+hw;
+ el.textContent='版本 R30.2.2　·　资源清单 '+BOOK.id.slice(0,8)+'　·　'+hw;
 }
 syncTier();showVersion();
 // Entry pages no longer carry a quality preset: every chapter asks the visitor to pick a tier on arrival.
@@ -104,7 +104,7 @@ async function update(){
  link()
 }
 update().catch(()=>{});
-function busy(b){running=b;for(const id of ['city','tier','clear','close'])$(id).disabled=b;$('save').textContent=b?'停止缓存':'一键缓存'}
+function busy(b){running=b;for(const id of ['city','tier','clear','clearall','close'])$(id).disabled=b;$('save').textContent=b?'停止缓存':'一键缓存'}
 function paint(groups,hits){
  let total=0,loaded=0;$('packages').replaceChildren();
  for(const [label,paths] of Object.entries(groups)){
@@ -121,13 +121,13 @@ function schedulePaint(groups,hits){
 async function menu(){
  const seq=++generation,id=edition(),groups=BOOK.editions[id];
  $('notice').textContent=file?'此为本机直开版，资源随文件提供。保留整个目录即可断网使用。':enabled?'先下载所选章节。断网后用同一浏览器打开目录，选择已缓存的画质。相同资源只下载一次。':'浏览器缓存需要 HTTPS 或 localhost。也可解压独立离线包在本机使用。';
- $('save').hidden=$('clear').hidden=!enabled;$('open').hidden=true;$('open').href=$('city').value+'/index.html?quality='+$('tier').value;
+ $('save').hidden=$('clear').hidden=$('clearall').hidden=!enabled;$('open').hidden=true;$('open').href=$('city').value+'/index.html?quality='+$('tier').value;
  let hits=new Set();
- try{if(enabled){await update();hits=await existing()}}catch{$('notice').textContent='浏览器无法使用缓存，请改用离线包。';$('save').hidden=$('clear').hidden=true}
+ try{if(enabled){await update();hits=await existing()}}catch{$('notice').textContent='浏览器无法使用缓存，请改用离线包。';$('save').hidden=$('clear').hidden=$('clearall').hidden=true}
  if(seq!==generation)return;
  if(foreign){
   $('notice').textContent='检测到其他缓存服务。本页已暂停课前缓存，请使用独立站点或本机离线包。';
-  $('save').hidden=$('clear').hidden=true
+  $('save').hidden=$('clear').hidden=$('clearall').hidden=true
  }
  paint(groups,hits);$('open').hidden=!file&&!readySet.has(id);
  if(readySet.has(id))$('save').hidden=true
@@ -142,12 +142,44 @@ async function remove(){
  try{
  const c=await caches.open(ledger),data=await caches.open(local);
  await c.delete(idx(id));const keep=new Set();
- for(const r of await c.keys())for(const url of await (await c.match(r)).json())keep.add(url);
- for(const r of await data.keys())if(!keep.has(r.url))await data.delete(r);
- await update();await menu()
- }catch(e){$('status').textContent=e.message}finally{busy(false);$('save').disabled=false}
+ // 账本/对象损坏或 C 盘写满时，不能因为某条记录读不出来就中止清理。
+ for(const r of await c.keys()){
+  const resp=await c.match(r);if(!resp){await c.delete(r);continue}
+  try{for(const url of await resp.json())keep.add(url)}catch{await c.delete(r)}
+ }
+ let left=0;
+ for(const r of await data.keys())if(!keep.has(r.url)){try{if(!await data.delete(r))left++}catch(_){left++}}
+ if(left)throw Error('有 '+left+' 个缓存文件未能删除。请关闭其他打开本页的标签页；若 C 盘空间不足请先清理磁盘后重启浏览器再试。');
+ await update();await menu();
+ $('status').textContent='已清除「'+(labels[$('tier').value]||id)+'」缓存。';
+ }catch(e){$('status').textContent='清除失败：'+(e.message||e)}finally{busy(false);$('save').disabled=false}
 }
-$('clear').onclick=remove;
+async function clearAll(){
+ if(!confirm('清除本机保存的全部双城纪缓存（北京/古罗马所有档位）？清除后需重新联网下载才能离线使用。'))return;
+ busy(true);$('save').disabled=true;
+ try{
+  const names=(await caches.keys()).filter(n=>n.startsWith('twin17@'));
+  for(const n of names){
+   let ok=false;
+   try{ok=await caches.delete(n)}catch(_){}
+   if(!ok){
+    try{
+     const c=await caches.open(n),keys=await c.keys();
+     for(const r of keys){try{await c.delete(r)}catch(_){}}
+     await caches.delete(n);
+    }catch(_){}
+   }
+  }
+  // 先校验确实删干净，再进入下一步；否则明确报错，绝不假装清理成功。
+  const remain=(await caches.keys()).filter(n=>n.startsWith('twin17@'));
+  if(remain.length)throw Error('仍有 '+remain.length+' 个缓存库未能删除。请关闭其他打开本页的标签页；C 盘空间不足时请先清理磁盘并重启浏览器再试。');
+  try{for(const r of await navigator.serviceWorker.getRegistrations())if(r.scope===root||r.scope.startsWith(root))await r.unregister()}catch(_){}
+  readySet.clear();partial.clear();
+  await menu();
+  $('status').textContent='已清除全部双城纪缓存（'+names.length+' 个缓存库，0 MB 残留）。';
+ }catch(e){$('status').textContent='清除失败：'+(e.message||e)}finally{busy(false);$('save').disabled=false}
+}
+$('clear').onclick=remove;$('clearall').onclick=clearAll;
 async function download(p,c,signal,onBytes){
  for(let n=0;;n++){
  if(signal.aborted)throw Error('已停止');
@@ -171,7 +203,7 @@ async function download(p,c,signal,onBytes){
   if(p==='book.js'?new TextDecoder().decode(buf)!=='self.BOOK='+JSON.stringify(BOOK)+';':digest!==hash(p))throw Error('文件校验失败 '+p);
   const type=p.endsWith('.js')?'text/javascript':p.endsWith('.css')?'text/css':p.endsWith('.webp')?'image/webp':'text/html';
   await c.put(key(p),new Response(buf,{headers:{'Content-Type':type+'; charset=utf-8'}}));return
- }catch(e){onBytes&&onBytes(0);if(signal.aborted)throw Error('已停止');if(e.name==='QuotaExceededError'||n>=7)throw Error(e.name==='QuotaExceededError'?e.message:(/^(文件校验失败|下载失败)/.test(e.message||'')?e.message:'网络中断或超时 · '+p));await new Promise(r=>setTimeout(r,Math.min(800*(n+1),5000)))}
+ }catch(e){onBytes&&onBytes(0);if(signal.aborted)throw Error('已停止');if(e.name==='QuotaExceededError')throw Error('本机空间不足（C 盘可能已满）');if(n>=7)throw Error(/^(文件校验失败|下载失败)/.test(e.message||'')?e.message:'网络中断或超时 · '+p);await new Promise(r=>setTimeout(r,Math.min(800*(n+1),5000)))}
  finally{clearTimeout(stall);signal.removeEventListener('abort',abort)}
  }
 }
@@ -209,7 +241,7 @@ $('save').onclick=async()=>{
  if(!paths.every(p=>confirmed.has(key(p))))throw Error('仍有未完成资源');
  }catch(e){
   partial.clear();
-  warn=stopRequested?'已停止，已完成的资源会保留。':e.name==='QuotaExceededError'?'本机空间不足，请清除其他档位或选用轻量。':e.message==='已停止'?'已停止，已完成的资源会保留。':'缓存未完成，可重试。'+e.message
+  warn=stopRequested?'已停止，已完成的资源会保留。':(e.name==='QuotaExceededError'||/空间不足|QuotaExceeded/.test(e.message||''))?'本机/C 盘空间不足，请清理磁盘或清除其他档位后再试。':e.message==='已停止'?'已停止，已完成的资源会保留。':'缓存未完成，可重试。'+e.message
  }
  finally{
  busy(false);
