@@ -49,16 +49,19 @@ export class TwinCitiesMaterialBank {
             // 表现为中景大片纯黑；canvas 直接作为纹理源最稳，占用与 ImageBitmap 相同（512² × 4B）。
             // 缩放后做一次非空校验，空则回退原图（宁可多占显存也不出黑块）。
             try{
-              const s=Math.max(bw,bh)>matCap?matCap/Math.max(bw,bh):1,cw=Math.max(1,Math.round(bw*s)),ch=Math.max(1,Math.round(bh*s));
-              const cv=document.createElement('canvas');cv.width=cw;cv.height=ch;
-              const c2=cv.getContext('2d',{alpha:true});
-              c2.drawImage(bitmap,0,0,cw,ch);
-              let ok=false;
-              try{
-                const probe=(x,y)=>{const d=c2.getImageData(x,y,1,1).data;return !(d[0]===0&&d[1]===0&&d[2]===0&&d[3]===0);};
-                ok=probe(Math.min(2,cw-1),Math.min(2,ch-1))||probe(cw>>1,ch>>1);
-              }catch(_){ok=true}
-              if(ok)bitmap=cv;
+              const bw0=Math.max(bw,bh);
+              if(bw0>matCap){
+                const s=matCap/bw0,cw=Math.max(1,Math.round(bw*s)),ch=Math.max(1,Math.round(bh*s));
+                const cv=document.createElement('canvas');cv.width=cw;cv.height=ch;
+                const c2=cv.getContext('2d',{alpha:true});
+                c2.drawImage(bitmap,0,0,cw,ch);
+                let ok=false;
+                try{
+                  const probe=(x,y)=>{const d=c2.getImageData(x,y,1,1).data;return !(d[0]===0&&d[1]===0&&d[2]===0&&d[3]===0);};
+                  ok=probe(Math.min(2,cw-1),Math.min(2,ch-1))||probe(cw>>1,ch>>1);
+                }catch(_){ok=true}
+                if(ok)bitmap=cv;
+              }
             }catch(_){}
           }else if(Math.max(bw,bh)>matCap){
             const s=matCap/Math.max(bw,bh),cw=Math.max(1,Math.round(bw*s)),ch=Math.max(1,Math.round(bh*s));

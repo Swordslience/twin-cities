@@ -665,6 +665,8 @@ function enqueueMobileMerge(fn) {
 }
 async function mergeStaticRootMobile(root, bank) {
   root.updateMatrixWorld(true);
+  // color_1 是 three 内置材质永远不读的冗余顶点色通道，未合并的 mesh 上也一并丢掉
+  root.traverse(o => { const g = o.geometry; if (g && g.attributes && g.attributes.color_1) delete g.attributes.color_1; });
   const bindingByMesh = new Map();
   for (const b of bank.detailBindings || []) bindingByMesh.set(b.mesh, b);
   const tileSet = new Set(bank.tileRows || []);
@@ -729,8 +731,10 @@ async function mergeStaticRootMobile(root, bank) {
       const asUv = false;
       const asP = geoDiet && k === 'position' && a0.itemSize === 3;
       const asN = geoDiet && k === 'normal' && a0.itemSize === 3;
-      const Ctor = asP ? Int16Array : asUv ? Uint16Array : asN ? Int8Array : a0.array.constructor;
-      outAttrs[k] = { arr: new Ctor(totalV * a0.itemSize), itemSize: a0.itemSize, normalized: (asUv || asN) ? true : asP ? false : a0.normalized, offset: 0, enc: asP ? 3 : asUv ? 1 : asN ? 2 : 0 };
+      // 顶点色 16bit 归一化 → 8bit 归一化：颜色本来就是 8bit 精度，视觉无损，字节数减半
+      const asC = geoDiet && k === 'color' && a0.itemSize === 4 && a0.array instanceof Uint16Array;
+      const Ctor = asP ? Int16Array : asUv ? Uint16Array : asN ? Int8Array : asC ? Uint8Array : a0.array.constructor;
+      outAttrs[k] = { arr: new Ctor(totalV * a0.itemSize), itemSize: a0.itemSize, normalized: (asUv || asN || asC) ? true : asP ? false : a0.normalized, offset: 0, enc: asP ? 3 : asUv ? 1 : asN ? 2 : asC ? 4 : 0 };
     }
     const outIndex = totalV < 65535 ? new Uint16Array(totalI) : new Uint32Array(totalI);
     const discarded = detailMat ? new Set() : null;
@@ -776,6 +780,15 @@ async function mergeStaticRootMobile(root, bank) {
             const u0 = a.array[s0], v0 = a.array[s0 + 1];
             dst[b0] = Math.min(65535, Math.max(0, Math.round(u0 * 65535)));
             dst[b0 + 1] = Math.min(65535, Math.max(0, Math.round(v0 * 65535)));
+          }
+        } else if (rec.enc === 4) {
+          // 顶点色 Uint16 归一化 → Uint8 归一化（65535 → 255，除以 257 即可对齐）
+          for (let vi = 0; vi < posCount; vi++) {
+            const b0 = off + vi * 4, s0 = vi * 4;
+            dst[b0] = (a.array[s0] / 257 + 0.5) | 0;
+            dst[b0 + 1] = (a.array[s0 + 1] / 257 + 0.5) | 0;
+            dst[b0 + 2] = (a.array[s0 + 2] / 257 + 0.5) | 0;
+            dst[b0 + 3] = (a.array[s0 + 3] / 257 + 0.5) | 0;
           }
         } else if (k === 'tangent' && it === 4) {
           for (let vi = 0; vi < posCount; vi++) {

@@ -38,6 +38,8 @@ function tierMB(t){
 let selected=(q.get('quality')||'').trim();
 if(fixed)selected=known[0];
 // 渲染内核仍用 baked 表示贴图管线；是否启用高清资源由 TC.rich 单独传递。
+// R32.8：手机上 baked-hd 等同 baked —— 高清资源在 512 贴图封顶后已看不出差别，
+// 但会多吃 ~128MB 显存，iPhone 13 上直接触发 jetsam（实测 671MB 崩、480MB 正常）。
 const isHd=selected==='baked-hd';
 const quality=isHd?'baked':selected;
 let can=false,weak=false,gpuName='';
@@ -60,7 +62,7 @@ try{
 const discreteGpu=/NVIDIA.*(?:GeForce\s+(?:GTX|RTX)|RTX|Quadro)|AMD.*Radeon\s+(?:RX|Pro)/i.test(gpuName);
 const lowGpu=!discreteGpu||/Intel.*(?:HD|UHD|Iris)|Microsoft Basic (?:Render|Display)|SwiftShader|llvmpipe|GMA|Express Chipset/i.test(gpuName);
 const forceFull=q.get('hd')==='full';
-const hdLite=isHd&&!forceFull&&(q.get('hd')==='lite'||q.get('hd')==='lite512'||mobile||lowGpu||(!/NVIDIA|AMD|Radeon|GeForce/i.test(gpuName)&&navigator.hardwareConcurrency<=2));
+const hdLite=(isHd||mobile)&&!forceFull&&(q.get('hd')==='lite'||q.get('hd')==='lite512'||mobile||lowGpu||(!/NVIDIA|AMD|Radeon|GeForce/i.test(gpuName)&&navigator.hardwareConcurrency<=2));
 const texCap=mobile?512:(hdLite?(q.get('hd')==='lite512'||q.get('tex')==='512'?512:1024):0);
 const fallback=()=>{const url=new URL('../atlas/index.html',location.href);url.searchParams.set('city',city);if(q.get('shot'))url.searchParams.set('shot',q.get('shot'));if(known.includes(selected))url.searchParams.set('quality',selected);if(!can)url.searchParams.set('fallback','1');TCGuard.redirecting=true;location.replace(url)};
 if(!can||q.get('view')==='atlas'){fallback();return}
@@ -377,7 +379,7 @@ async function complete(){
  const worker=async()=>{while(todo.length){const id=todo.shift();if(!reserve.has(id))reserve.set(id,await get(id))}};
  await Promise.allSettled([worker(),worker(),worker()])
 }
-window.TC={rich:isHd,isHd,hdLite,texCap,lowGpu,discreteGpu,gpu:gpuName,complete,mobile,enableAudio,firstFrame,city,bj,quality,tier:selected,weak,fixed,choices,files,receive,toURL,register,fail,fallback,
+window.TC={rich:isHd&&!mobile,isHd,hdLite,texCap,lowGpu,discreteGpu,gpu:gpuName,complete,mobile,enableAudio,firstFrame,city,bj,quality,tier:selected,weak,fixed,choices,files,receive,toURL,register,fail,fallback,
  read:(path,near=false)=>{const id=(near?files.near:files.base)[key(path)];if(!id)throw Error('缺少模型 '+path);used.add(id);return reserve.has(id)?Promise.resolve(reserve.get(id)):get(id)},
  releaseAssetBlobs:paths=>{if(!mobile)return 0;let n=0;for(const p of paths||[]){const k=key(p),u=blobs.get(k);if(!u)continue;try{URL.revokeObjectURL(u)}catch(_){}blobs.delete(k);n++}return n},
  status:()=>({bytes:received,pending:pending.size})};
