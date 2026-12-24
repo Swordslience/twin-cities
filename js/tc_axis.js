@@ -3,7 +3,7 @@ import * as T from '../vendor/three/build/three.module.js';
 // 手机端丹陛石照片贴片同样受 texCap 约束（原图约 1MP 直传 <img>），桌面保持原尺寸不变。
 async function loadAxisStone(bank,name){
   const img=await bank.loader.loadAsync('assets/axis/'+name+'.png');
-  const tc=typeof window!=='undefined'?window.TC:null,cap=tc&&tc.mobile?(tc.texCap||1024):0;
+  const tc=typeof window!=='undefined'?window.TC:null,cap=tc&&tc.mobile?(tc.texCap||512):0;
   if(cap>0){
     const bw=img.naturalWidth||img.width,bh=img.naturalHeight||img.height;
     if(Math.max(bw,bh)>cap){

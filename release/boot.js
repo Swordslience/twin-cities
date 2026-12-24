@@ -61,7 +61,7 @@ const discreteGpu=/NVIDIA.*(?:GeForce\s+(?:GTX|RTX)|RTX|Quadro)|AMD.*Radeon\s+(?
 const lowGpu=!discreteGpu||/Intel.*(?:HD|UHD|Iris)|Microsoft Basic (?:Render|Display)|SwiftShader|llvmpipe|GMA|Express Chipset/i.test(gpuName);
 const forceFull=q.get('hd')==='full';
 const hdLite=isHd&&!forceFull&&(q.get('hd')==='lite'||q.get('hd')==='lite512'||mobile||lowGpu||(!/NVIDIA|AMD|Radeon|GeForce/i.test(gpuName)&&navigator.hardwareConcurrency<=2));
-const texCap=mobile?(q.get('hd')==='lite512'||q.get('tex')==='512'?512:1024):(hdLite?(q.get('hd')==='lite512'||q.get('tex')==='512'?512:1024):0);
+const texCap=mobile?512:(hdLite?(q.get('hd')==='lite512'||q.get('tex')==='512'?512:1024):0);
 const fallback=()=>{const url=new URL('../atlas/index.html',location.href);url.searchParams.set('city',city);if(q.get('shot'))url.searchParams.set('shot',q.get('shot'));if(known.includes(selected))url.searchParams.set('quality',selected);if(!can)url.searchParams.set('fallback','1');TCGuard.redirecting=true;location.replace(url)};
 if(!can||q.get('view')==='atlas'){fallback();return}
 const poster=(bj?/^(fc|sq)_[a-z_]+$/:/^rm_[a-z_]+$/).test(q.get('shot')||'')?q.get('shot'):bj?'fc_joint':'rm_panorama';

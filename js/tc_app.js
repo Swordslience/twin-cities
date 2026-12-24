@@ -217,7 +217,7 @@ const gltfLoader = new GLTFLoader();
 gltfLoader.setDRACOLoader(draco);
 // 手机端与高清低显存兼容档：逐个解码内嵌贴图并在上传 GPU 前降采样。
 // 老 Intel HD 核显共享显存有限，高清档的 4K-5K 浮雕/纪念堂贴图原样上传会超过显存上限导致上下文丢失。
-const texCap=TC.texCap??(TC.mobile?1024:(TC.hdLite?1024:0));
+const texCap=TC.texCap??(TC.mobile?512:(TC.hdLite?1024:0));
 window.__TC_TEX__={cap:texCap,loads:0,resized:0,failed:0,orig:[]};
 if(texCap){
   // GLTFLoader 的 textureLoader 属于每次 parse 创建的 GLTFParser，必须通过 register 拿到真实实例。

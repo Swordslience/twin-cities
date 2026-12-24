@@ -98,7 +98,7 @@ export function createSquare(parent, bank, gltfLoader, renderer) {
       }
     });
     for(const tex of surfaces){
-      const img=tex.image,limit=TC.hdLite?(TC.texCap||1024):TC.mobile?1024:(img.width>4600 || bank.tier!=='ultra' && model.name!=='sq_plaza_monument' || bank.tier==='baked') ? 2048 : (isFast?1024:bank.tier==='balanced'?2048:4096);
+      const img=tex.image,limit=TC.mobile?(TC.texCap||512):TC.hdLite?(TC.texCap||1024):(img.width>4600 || bank.tier!=='ultra' && model.name!=='sq_plaza_monument' || bank.tier==='baked') ? 2048 : (isFast?1024:bank.tier==='balanced'?2048:4096);
       if((!TC.rich||TC.hdLite) && (TC.mobile || bank.tier!=='ultra'||TC.hdLite) &&img.width>limit && typeof ImageBitmap!=='undefined' && img instanceof ImageBitmap){
         try{
           const tw=limit,th=Math.max(1,Math.round(limit*img.height/img.width));
