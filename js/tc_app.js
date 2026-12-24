@@ -724,7 +724,7 @@ async function mergeStaticRootMobile(root, bank) {
       const asUv = uvOk && /^uv\d*$/.test(k) && a0.itemSize === 2;
       const asN = k === 'normal' && a0.itemSize === 3;
       const Ctor = asUv ? Uint16Array : asN ? Int8Array : a0.array.constructor;
-      outAttrs[k] = { arr: new Ctor(totalV * a0.itemSize), itemSize: a0.itemSize, normalized: asUv ? true : a0.normalized, offset: 0, enc: asUv ? 1 : asN ? 2 : 0 };
+      outAttrs[k] = { arr: new Ctor(totalV * a0.itemSize), itemSize: a0.itemSize, normalized: (asUv || asN) ? true : a0.normalized, offset: 0, enc: asUv ? 1 : asN ? 2 : 0 };
     }
     const outIndex = totalV < 65535 ? new Uint16Array(totalI) : new Uint32Array(totalI);
     const discarded = detailMat ? new Set() : null;

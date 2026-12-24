@@ -391,7 +391,7 @@ $('cinema-canvas').addEventListener('webglcontextlost',e=>{
    if(window.TCMobStep){box.textContent='正在切换低内存画质以恢复画面…';window.TCMobStep('ctxlost-12s');return}
    if(!retried){box.textContent='正在自动重新载入场景…';location.reload()}
    else{box.remove();fail(Error('图形上下文未恢复，请重新载入，或改用轻量模式'))}
-  },12000);
+  },(window.TC&&window.TC.mobile)?2200:12000);
   return
  }
  // 高清档遇到驱动重置/显存不足时，自动用低显存兼容参数重载一次（仍保留高清模型与烘焙贴图）。
