@@ -78,6 +78,7 @@ export function districtStream(loader,wake){
  function apply(s,result){
    const detail=members(result.scene);
    if(detail.length!==s.meshes.length||detail.some((o,i)=>s.material[i]!==o.material.name))throw Error('细模结构不匹配 '+s.name);
+   if(TC.mobile){for(const m of detail)if(m.geometry)m.geometry.userData.__streamDetail=true;}
    s.detail=detail;
    s.maps=detail.map((o,i)=>{
     const dest=s.meshes[i].material,m=o.material,maps=[];

@@ -61,7 +61,19 @@
  function fail(reason){
    if(failed||window.TC?.closing||window.__TC_CHOOSE__)return;
    const msg=errText(reason);
-   const down=hdDowngradeTarget(msg);
+   if(/版本不一致/.test(msg)&&location.protocol!=='file:'&&typeof swOnce==='function'&&swOnce('tc_sw_err_reload')){
+     console.warn('检测到缓存新旧版本混跑，自动刷新至最新版本');
+     try{location.reload()}catch(_){}
+     return;
+   }
+   // 手机端所有内存/上下文/WASM 压力类异常统一走 localStorage 跨杀页账本退让（有限阶梯，底部为纯 DOM 静态卡，绝不循环）。
+   const isMobEarly=window.TC?!!window.TC.mobile:(typeof window.TCIsMobile==='function'&&window.TCIsMobile());
+   if(isMobEarly&&/图形上下文丢失|context.?lost|out of memory|内存|显存|allocation failed|Array buffer|INSUFFICIENT_RESOURCES|NotReadableError|WebAssembly|ERR_OUT_OF_MEMORY|Aborted/i.test(msg)&&typeof window.TCMobStep==='function'){
+     failed=true;finish();abortLive();
+     console.warn('手机贴图载入内存压力异常，按账本退让低内存档：'+msg);
+     window.TCMobStep('err');return;
+   }
+   const down=isMobEarly?null:hdDowngradeTarget(msg);
    if(down){
      failed=true;finish();abortLive();
      console.warn('高清贴图载入失败，自动切换低内存模式 '+(down.quality||'hd='+down.hd)+'：'+msg);
@@ -89,6 +101,24 @@
    retry.focus()
  }
  function firstFrame(){if(!failed){ready=true;finish();overlay.classList.add('hidden')}}
+ // 有缓存客户端自动换版：Service Worker 换新并接管时自动刷新一次（带 60 秒冷却，绝不循环）；
+ // 若因新旧脚本混跑触发 SRI/版本不一致，也在 fail() 里带冷却强制刷新一次到最新 HTML。
+ function swOnce(keyName){
+   if(location.protocol==='file:'||!('serviceWorker' in navigator))return false;
+   try{
+     const now=Date.now(),prev=Number(sessionStorage.getItem(keyName)||0);
+     if(prev&&now-prev<60000)return false;
+     sessionStorage.setItem(keyName,String(now));
+     return true;
+   }catch(_){return false}
+ }
+ if(location.protocol!=='file:'&&'serviceWorker' in navigator){
+   navigator.serviceWorker.addEventListener('controllerchange',()=>{
+     if(window.__TC_CHOOSE__)return; // 选档页交给 portal 自己的换版逻辑处理
+     if(swOnce('tc_sw_chapter_reload')){try{location.reload()}catch(_){}}
+   });
+   try{navigator.serviceWorker.getRegistration(new URL('../',location.href).href).then(r=>{if(r&&r.update)r.update().catch(()=>{})}).catch(()=>{})}catch(_){}
+ }
  addEventListener('error',e=>{if(!ready&&e instanceof ErrorEvent)fail(e.error||Error(e.message||'启动脚本执行失败'))});
  addEventListener('unhandledrejection',e=>{if(!ready)fail(e.reason||Error('启动任务中断'))});
  addEventListener('pagehide',finish,{once:true});

@@ -390,7 +390,7 @@ function adjustLOD(eye){
        if(!o.isMesh)return;
        const mat=o.material?.name||'';
        const cluster=/^SQ_(Avenue|Gilded|Memorial_Trees|Zhengyang_Planting|Great_Hall|Chairman|National|Plaza_Lamps|Security|South_Precinct)/.test(o.name);
-       if(cluster&&o.geometry.index)batchList.push(o);
+       if(cluster&&o.geometry.index){batchList.push(o);o.geometry.userData.__keepCPU=true}
        if(/^mat_sq_(gh_glaze|gh_col_base|d_sash|drip|gh_emblem|f_satin|door_brass|steel|petals)/.test(mat)&&o.geometry.index?.count>11000){
         o.geometry.computeBoundingBox();const box=o.geometry.boundingBox;
         const middle=box.getCenter(new THREE.Vector3()),span=box.getSize(new THREE.Vector3()).length()/2;
@@ -573,7 +573,7 @@ function mergeStaticRoot(root, bank) {
     }
     const ud = o.userData || {}; if (ud.palaceProps || ud.palaceJoinery || ud.gateLeaves || ud.placements) return;
     if (/^(Tianyi_Xiezhi|R16D_Tianyi|merged:|Wind • )/.test(o.name || '')) return;
-    const g = o.geometry; if (!g || !g.index || g.groups?.length) return;
+    const g = o.geometry; if (!g || !g.index || g.groups?.length || g.userData.__cpuFreed || g.userData.__anyCpuFreed) return;
     if (g.morphAttributes && Object.keys(g.morphAttributes).length) return;
     const dr = g.drawRange; if (dr && (dr.start !== 0 || (dr.count !== Infinity && dr.count < g.index.count))) return;
     const attrs = g.attributes; const keys = Object.keys(attrs).sort();
@@ -644,6 +644,511 @@ function mergeStaticRoot(root, bank) {
   return { mergedCount, removed };
 }
 
+// R32.2 手机专用无损合批：与原 mergeStaticRoot 完全相同的候选筛选与分组规则，产出几何坐标/法线逐字节一致。
+// 三点内存差异（仅 TC.mobile）：
+//  1) 不再 o.geometry.clone() 生成临时副本 cg，而是直接按 matrixWorld 变换写入 outAttrs（消除合并期近一倍几何拷贝峰值）；
+//  2) 每合并完一组立即 o.removeFromParent() 并释放 Map 对该源网格的引用，且让出一次宏任务（setTimeout 0）让浏览器 GC 真正运行；
+//  3) 把被合并下线的源几何登记到 retiredSourceGeos，由手机内存精简模块确认无任何在场网格引用后立即释放其 CPU TypedArray
+//     （原先这些源几何被 districtStream 的 slots.base 永久强引用，导致合并后原模型几百 MB CPU 数组一直无法回收）。
+const retiredSourceGeos = new Set();
+const mobileModelRoots = [];
+let mobileMergeTail = Promise.resolve();
+function enqueueMobileMerge(fn) {
+  const next = mobileMergeTail.then(fn, fn);
+  mobileMergeTail = next.then(() => {}, () => {});
+  return next;
+}
+async function mergeStaticRootMobile(root, bank) {
+  root.updateMatrixWorld(true);
+  const bindingByMesh = new Map();
+  for (const b of bank.detailBindings || []) bindingByMesh.set(b.mesh, b);
+  const tileSet = new Set(bank.tileRows || []);
+  const groups = new Map();
+  root.traverse(o => {
+    if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || o.children.length) return;
+    if (!o.visible || o.matrixWorld.determinant() < 0 || tileSet.has(o)) return;
+    for (let p = o, steps = 0; p && p !== root && steps < 64; p = p.parent, steps++) {
+      if (!p.visible || /^(Distant_Beijing|socket_|Guardian_[we]$|memorial-|stoneguardian|SQ_Memorial_Group_Placeholders)/.test(p.name || '')) return;
+    }
+    const ud = o.userData || {}; if (ud.palaceProps || ud.palaceJoinery || ud.gateLeaves || ud.placements) return;
+    if (/^(Tianyi_Xiezhi|R16D_Tianyi|merged:|Wind • )/.test(o.name || '')) return;
+    const g = o.geometry; if (!g || !g.index || g.groups?.length || g.userData.__cpuFreed || g.userData.__anyCpuFreed) return;
+    if (g.morphAttributes && Object.keys(g.morphAttributes).length) return;
+    const dr = g.drawRange; if (dr && (dr.start !== 0 || (dr.count !== Infinity && dr.count < g.index.count))) return;
+    const attrs = g.attributes; const keys = Object.keys(attrs).sort();
+    if (!keys.includes('position')) return;
+    for (const k of keys) { const a = attrs[k]; if (!a || !a.array || !a.itemSize || a.isInterleavedBufferAttribute || a.usage === THREE.DynamicDrawUsage) return; }
+    const binding = bindingByMesh.get(o);
+    const baseMat = binding ? binding.base : o.material;
+    const detailMat = binding ? binding.detail : null;
+    if (!baseMat || Array.isArray(baseMat) || baseMat.isShaderMaterial || baseMat.name === 'mat_bj_tile_ribs') return;
+    const sig = keys.map(k => { const a = attrs[k]; return k + ':' + a.itemSize + ':' + (a.normalized ? 1 : 0) + ':' + a.array.constructor.name; }).join(',');
+    const key = ['', baseMat.uuid, detailMat ? detailMat.uuid : '-', sig, o.castShadow ? 1 : 0, o.receiveShadow ? 1 : 0, o.renderOrder | 0, o.layers.mask].join('|');
+    let arr = groups.get(key); if (!arr) { arr = []; groups.set(key, arr); } arr.push(o);
+  });
+  let mergedCount = 0, removed = 0;
+  const v3 = new THREE.Vector3(), nm = new THREE.Matrix3();
+  for (const [gKey, arr] of groups.entries()) {
+    groups.delete(gKey);
+    if (arr.length < 2) continue;
+    const first = arr[0], g0 = first.geometry, keys = Object.keys(g0.attributes).sort();
+    const binding = bindingByMesh.get(first);
+    const baseMat = binding ? binding.base : first.material;
+    const detailMat = binding ? binding.detail : null;
+    let totalV = 0, totalI = 0;
+    for (const o of arr) { totalV += o.geometry.attributes.position.count; totalI += o.geometry.index.count; }
+    const outAttrs = {};
+    for (const k of keys) {
+      const a0 = g0.attributes[k];
+      outAttrs[k] = { arr: new a0.array.constructor(totalV * a0.itemSize), itemSize: a0.itemSize, normalized: a0.normalized, offset: 0 };
+    }
+    const outIndex = totalV < 65535 ? new Uint16Array(totalI) : new Uint32Array(totalI);
+    const discarded = detailMat ? new Set() : null;
+    const boundMeshes = [];
+    let vOff = 0, iOff = 0, groupSrcBytes = 0;
+    for (let j = 0; j < arr.length; j++) {
+      const o = arr[j];
+      const m = o.matrixWorld, src = o.geometry, posCount = src.attributes.position.count, ia = src.index.array;
+      nm.getNormalMatrix(m);
+      for (const k of keys) {
+        const a = src.attributes[k], rec = outAttrs[k], dst = rec.arr, off = rec.offset, it = rec.itemSize;
+        if (k === 'position') {
+          for (let vi = 0; vi < posCount; vi++) {
+            v3.fromBufferAttribute(a, vi).applyMatrix4(m);
+            const b0 = off + vi * it; dst[b0] = v3.x; dst[b0 + 1] = v3.y; dst[b0 + 2] = v3.z;
+          }
+        } else if (k === 'normal') {
+          for (let vi = 0; vi < posCount; vi++) {
+            v3.fromBufferAttribute(a, vi).applyMatrix3(nm).normalize();
+            const b0 = off + vi * it; dst[b0] = v3.x; dst[b0 + 1] = v3.y; dst[b0 + 2] = v3.z;
+          }
+        } else if (k === 'tangent' && it === 4) {
+          for (let vi = 0; vi < posCount; vi++) {
+            v3.fromBufferAttribute(a, vi).transformDirection(m);
+            const b0 = off + vi * it; dst[b0] = v3.x; dst[b0 + 1] = v3.y; dst[b0 + 2] = v3.z; dst[b0 + 3] = a.array[vi * 4 + 3];
+          }
+        } else {
+          dst.set(a.array, off);
+        }
+        rec.offset += a.array.length;
+      }
+      for (let i = 0; i < ia.length; i++) outIndex[iOff + i] = ia[i] + vOff;
+      vOff += posCount; iOff += ia.length;
+      groupSrcBytes += src.index.array.byteLength;
+      for (const k of keys) groupSrcBytes += src.attributes[k].array.byteLength;
+      o.removeFromParent();
+      bindingByMesh.delete(o);
+      retiredSourceGeos.add(src);
+      if (discarded) { discarded.add(o); boundMeshes.push(o); }
+      arr[j] = null;
+    }
+    const mg = new THREE.BufferGeometry();
+    for (const k of keys) { const r = outAttrs[k]; mg.setAttribute(k, new THREE.BufferAttribute(r.arr, r.itemSize, r.normalized)); }
+    mg.setIndex(new THREE.BufferAttribute(outIndex, 1));
+    mg.computeBoundingBox(); mg.computeBoundingSphere();
+    const merged = new THREE.Mesh(mg, baseMat);
+    merged.name = 'merged:' + (baseMat.name || baseMat.type) + ':' + (arr.length);
+    merged.castShadow = first.castShadow; merged.receiveShadow = first.receiveShadow;
+    merged.renderOrder = first.renderOrder; merged.layers.mask = first.layers.mask;
+    merged.matrixAutoUpdate = false;
+    if (discarded) {
+      bank.detailBindings = bank.detailBindings.filter(b => !discarded.has(b.mesh));
+      for (const bm of boundMeshes) discarded.delete(bm);
+      boundMeshes.length = 0;
+    }
+    stats29.batches += arr.length - 1;
+    root.add(merged);
+    if (detailMat) bank.bindPalaceFinish(merged, detailMat);
+    if (window.TC.prewarmOne) { try { window.TC.prewarmOne(merged); } catch (_) {} }
+    mergedCount++; removed += arr.length;
+    arr.length = 0;
+    // 合并间隙主动释放已被多模型共享但已下线的源几何，并让出宏任务触发浏览器 GC。
+    if (window.TC.dietRetired) { try { window.TC.dietRetired(root); } catch (_) {} }
+    await new Promise(r => setTimeout(r, 0));
+  }
+  groups.clear();
+  if (window.TC.prewarmFree) { try { window.TC.prewarmFree(root); } catch (_) {} }
+  if (window.TC.dietRetired) { try { window.TC.dietRetired(root); } catch (_) {} }
+  return { mergedCount, removed };
+}
+
+// R32.2 手机内存精简（仅 TC.mobile 启用；桌面、教室 HD4600 hdLite、希沃 1080p 触控大屏均不走此模块）。
+// Three.js 上传 GPU 后默认永久保留 CPU 侧顶点/索引 TypedArray、ImageBitmap 与 <canvas> 画布原图。
+// 实测手机端这份冗余高达 0.7–0.84GB 几何数组 + 0.3–0.5GB 贴图原图，是 iPhone 13（4GB RAM）WebContent 进程被 jetsam 强杀的主因。
+// 安全约束：
+//  1) 只有经过 renderBufferDirect 实际上传 GPU、且连续巡检 version 未发生任何变化（非 needsUpdate）的属性才释放 CPU array；
+//  2) DynamicDrawUsage、updateRanges 非空、cullCells 动态裁剪批（__keepCPU）一律保留；
+//  3) 释放前先算好真实 boundingBox / boundingSphere，拦截释放后的重复计算以防 NaN 或异常；
+//  4) 保留 attr.count，Three.js 后续渲染与 drawRange 只读 VAO / WebGLBuffer 与 count，不再读取 array；
+//  5) 纹理释放前对共享同一 source 的全部场景纹理调用 renderer.initTexture 确保 GPU 已上传并同步 __version；
+//     canvas 缩为 1×1 释放后备内存，ImageBitmap 直接 close() 并换为合法 1×1 canvas 兜底，视觉零变化。
+function installMobileRamDiet() {
+  const proto = THREE.BufferGeometry.prototype;
+  for (const fn of ['computeBoundingBox', 'computeBoundingSphere']) {
+    const orig = proto[fn];
+    proto[fn] = function (...args) {
+      // 注意：绝不在此读取 pos.array（已释放属性挂了惰性恢复 getter，读取会触发重分配）。
+      if (this.userData && this.userData.__cpuFreed) {
+        if (fn === 'computeBoundingBox') {
+          if (!this.boundingBox) this.boundingBox = new THREE.Box3(new THREE.Vector3(-10000, -10000, -10000), new THREE.Vector3(10000, 10000, 10000));
+          return;
+        }
+        if (!this.boundingSphere) this.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 20000);
+        return;
+      }
+      return orig.apply(this, args);
+    };
+  }
+  const origComputeNormals = proto.computeVertexNormals;
+  proto.computeVertexNormals = function (...args) {
+    if (this.userData && this.userData.__cpuFreed) return;
+    return origComputeNormals.apply(this, args);
+  };
+  // 已释放 CPU 数组的静态几何若被 liteLayer 调 dispose()，真实 dispose 会删掉 GPU WebGLBuffer 记录，
+  // 下次重新显示时 Three.js 就得从已被释放的 CPU 数组重建缓冲而崩溃/错模。
+  // 对这些静态几何跳过真实 dispose 可让既有 GPU 缓冲原样保留，重新显示时直接从 GPU 绘制，像素零差异；
+  // 若未来真被彻底废弃，其 GPU 缓冲也会随 JS 引用释放由浏览器 GC 自动回收，不会泄漏。
+  // 流式近景 s.detail 几何（__streamDetail）仍走原始 dispose，由 release() 正常回收 GPU 缓冲，绝不堆积。
+  const origGeoDispose = proto.dispose;
+  proto.dispose = function (...args) {
+    const u = this.userData || (this.userData = {});
+    if (u.__streamDetail) return origGeoDispose.apply(this, args);
+    if (u.__anyCpuFreed || u.__everInScene) {
+      stats.skipDispose++;
+      return this;
+    }
+    u.__gpuBufDropped = true;
+    return origGeoDispose.apply(this, args);
+  };
+
+  const tiny = document.createElement('canvas');
+  tiny.width = 1; tiny.height = 1;
+  tiny.getContext('2d').fillRect(0, 0, 1, 1);
+
+  const attrCand = new Map(); // BufferAttribute -> { g, t0, ver, tries, partial }
+  const srcTrack = new Map(); // source -> { ver, t0 }
+  const modeCache = new WeakMap(); // BufferGeometry -> { mode, forObj }
+  const stats = { freedAttrMB: 0, freedAttrs: 0, retiredMB: 0, retiredGeos: 0, closedTexMB: 0, closedTexCount: 0, skipDispose: 0, lazyRestore: 0 };
+
+  function attrFreeable(a) {
+    return !!(a && !a.__cpuArrayFreed && a.array && !a.isInterleavedBufferAttribute && a.usage !== THREE.DynamicDrawUsage && !(a.updateRanges && a.updateRanges.length));
+  }
+
+  // 依据网格与祖先节点的用途判定是否允许释放 CPU 几何数组：
+  //  skip: 实例化/蒙皮/形变/自定义渲染钩子/风动与门扇/摆放锚点等任何可能读写 CPU 数组的几何；
+  //  partial: 进入 batchList 由 cullCells 动态改写 index、planCells 首次读取 position 的几何（保留 index+position，释放 normal/uv/color）；
+  //  free: 纯静态渲染几何，GPU 上传且 version 稳定后可释放全部 CPU 数组。
+  function geoMode(g, o) {
+    if (!g) return 'skip';
+    const cached = modeCache.get(g);
+    if (cached && cached.forObj === o) return cached.mode;
+    if (o && typeof o.name === 'string' && /^SQ_(Avenue|Gilded|Memorial_Trees|Zhengyang_Planting|Great_Hall|Chairman|National|Plaza_Lamps|Security|South_Precinct)/.test(o.name)) g.userData.__keepCPU = true;
+    let mode = g.userData.__keepCPU ? 'partial' : 'free';
+    if (!o || o.isInstancedMesh || o.isSkinnedMesh || o.isPoints || o.isLine || o.isSprite || g.isInstancedBufferGeometry) mode = 'skip';
+    if (g.morphAttributes && Object.keys(g.morphAttributes).length) mode = 'skip';
+    // 全代码库唯一在运行期改写 geometry.attributes.array 的是 tc_wind.js 的风动旗面（mesh.name 以 "Wind •" 开头，
+    // pos.setXYZ + computeVertexNormals）与 cullCells 的 batchList（只改 index.array，已由 partial 保留）。
+    // 柳树摆动用 instanceMatrix/顶点着色器；squareContext 的 updateGate 只改 visible/灯光/材质 emissive；其余 ud 标志均为 JSON 锚点。
+    if (o && typeof o.name === 'string' && /^Wind\s*•/.test(o.name)) mode = 'skip';
+    if (mode !== 'partial' && o && ((o.onBeforeRender && o.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) || (o.onAfterRender && o.onAfterRender !== THREE.Object3D.prototype.onAfterRender))) mode = 'skip';
+    modeCache.set(g, { mode, forObj: o });
+    return mode;
+  }
+
+  function freeOneAttr(g, a) {
+    if (!attrFreeable(a)) return 0;
+    const bytes = a.array.byteLength || 0, ctor = a.array.constructor, cnt = a.count, isz = a.itemSize;
+    a.__cpuArrayFreed = true;
+    a.count = cnt;
+    // 惰性恢复安全网：正常渲染只读 WebGLBuffer/VAO 与 count，不会读 array；万一遇到未预见的外部读取，
+    // 自动恢复一份合法 TypedArray 保证绝不抛 TypeError 闪崩（压测中要求 stats.lazyRestore 恒为 0）。
+    let cur = null;
+    Object.defineProperty(a, 'array', {
+      configurable: true,
+      get() {
+        if (cur === null) {
+          try { cur = new ctor(cnt * isz); } catch (_) { cur = new Float32Array(0); }
+          stats.lazyRestore++;
+        }
+        return cur;
+      },
+      set(v) { cur = v; }
+    });
+    g.userData.__anyCpuFreed = true;
+    if (g.attributes && a === g.attributes.position) g.userData.__cpuFreed = true;
+    stats.freedAttrMB += bytes / 1048576;
+    stats.freedAttrs++;
+    return bytes;
+  }
+
+  function freeGeometryAttrs(g, partial, forceAll, onlyAttr) {
+    if (!g) return 0;
+    let freed = 0;
+    const doOne = (a) => {
+      if (!attrFreeable(a)) return;
+      try { if (!g.boundingBox) g.computeBoundingBox(); } catch (_) {}
+      if (a === (g.attributes && g.attributes.position) || forceAll) { try { if (!g.boundingSphere) g.computeBoundingSphere(); } catch (_) {} }
+      freed += freeOneAttr(g, a);
+    };
+    if (onlyAttr) { doOne(onlyAttr); return freed; }
+    if (partial) {
+      for (const k of Object.keys(g.attributes || {})) {
+        if (k === 'position' || k === 'index') continue;
+        doOne(g.attributes[k]);
+      }
+      return freed;
+    }
+    for (const k of Object.keys(g.attributes || {})) doOne(g.attributes[k]);
+    doOne(g.index);
+    return freed;
+  }
+
+  const origDraw = renderer.renderBufferDirect;
+  renderer.renderBufferDirect = function (cam, sc, g, mat, obj, group) {
+    const r = origDraw.apply(this, arguments);
+    try {
+      if (g) {
+        g.userData.__everInScene = true;
+        if (!g.userData.__streamDetail) g.userData.__gpuBufDropped = false;
+        const mode = g.userData.__streamDetail ? 'skip' : geoMode(g, obj);
+        if (mode !== 'skip') {
+          const partial = mode === 'partial';
+          for (const k of Object.keys(g.attributes || {})) {
+            if (partial && k === 'position') continue;
+            const a = g.attributes[k];
+            if (attrFreeable(a) && !attrCand.has(a)) attrCand.set(a, { g, partial, t0: performance.now(), ver: a.version, tries: 0 });
+          }
+          if (!partial) {
+            const ix = g.index;
+            if (attrFreeable(ix) && !attrCand.has(ix)) attrCand.set(ix, { g, partial: false, t0: performance.now(), ver: ix.version, tries: 0 });
+          }
+        }
+      }
+    } catch (_) {}
+    return r;
+  };
+
+  function isDrawableTex(t) {
+    if (!t || !t.isTexture || t.isRenderTargetTexture || t.isDepthTexture || t.isVideoTexture || t.isCubeTexture || t.isDataTexture) return false;
+    return !!t.source;
+  }
+
+  let texBankDoneAt = 0;
+  try { matBank.ready.then(() => { texBankDoneAt = performance.now(); }, () => {}); } catch (_) {}
+
+  function sweep(forceTex) {
+    const now = performance.now();
+    try { scene.traverse(o => { if (o.geometry) o.geometry.userData.__everInScene = true; }); } catch (_) {}
+    for (const [a, rec] of attrCand) {
+      const g = rec.g;
+      if (a.__cpuArrayFreed || !g || a.usage === THREE.DynamicDrawUsage || (a.updateRanges && a.updateRanges.length)) {
+        attrCand.delete(a); continue;
+      }
+      if (g.userData.__streamDetail) { attrCand.delete(a); continue; }
+      if (g.userData.__gpuBufDropped) { rec.t0 = now; continue; }
+      if (now - rec.t0 < 1400) continue;
+      if (a.version !== rec.ver) {
+        if (++rec.tries >= 2) attrCand.delete(a); // 判定为动态更新属性，永久保留
+        else { rec.t0 = now; rec.ver = a.version; }
+        continue;
+      }
+      freeGeometryAttrs(g, false, false, a);
+      attrCand.delete(a);
+    }
+
+    // 贴图库自身在 matBank 内部已完成 texCap 降采样（matCap），matBank.ready 后 1.5s 起即可开始释放 CPU 原图；
+    // 同时要求每个 source.version 跨巡检窗口稳定 1.5s，避免与晚到的广场面贴缩放（tex.needsUpdate 会同步推 source.version）竞争。
+    const isReady = (typeof ready !== 'undefined' && ready) || forceTex === 'force' || (texBankDoneAt && now - texBankDoneAt > 1500);
+    if (!isReady) return;
+    const bySrc = new Map();
+    const addTex = (t) => {
+      if (!isDrawableTex(t)) return;
+      const src = t.source;
+      let rec = bySrc.get(src);
+      if (!rec) { rec = { src, texs: new Set() }; bySrc.set(src, rec); }
+      rec.texs.add(t);
+    };
+    scene.traverse(o => {
+      if (!o.material) return;
+      for (const m of [].concat(o.material)) {
+        if (!m) continue;
+        for (const k of Object.keys(m)) {
+          let t; try { t = m[k]; } catch (_) { continue; }
+          addTex(t);
+        }
+      }
+    });
+    try {
+      for (const arr of matBank.images.values()) for (const t of arr) addTex(t);
+      for (const m of Object.values(matBank.materials || {})) { if (!m) continue; for (const k of Object.keys(m)) addTex(m[k]); }
+      if (matBank.finishes) for (const m of matBank.finishes.values()) { if (!m) continue; for (const k of Object.keys(m)) addTex(m[k]); }
+    } catch (_) {}
+
+    for (const { src, texs } of bySrc.values()) {
+      const img = src.data;
+      if (!img || img === tiny || !(img instanceof ImageBitmap || img instanceof HTMLCanvasElement || img instanceof HTMLImageElement)) { srcTrack.delete(src); continue; }
+      const w = img.width || img.naturalWidth || 0, h = img.height || img.naturalHeight || 0;
+      if (w <= 4 || h <= 4) continue;
+      const tr = srcTrack.get(src);
+      if (!tr || tr.ver !== src.version) { srcTrack.set(src, { ver: src.version, t0: now }); continue; }
+      if (now - tr.t0 < 1500) continue;
+      let ok = true;
+      for (const t of texs) {
+        try {
+          if (t.version === 0) t.needsUpdate = true; // initTexture 对 version=0 的 Texture 不上传，先补 version
+          renderer.initTexture(t);
+        } catch (_) { ok = false; }
+      }
+      if (!ok) continue;
+      // 再次确认 source 在 initTexture 过程中未被改写
+      if (src.data !== img) continue;
+      if (img instanceof ImageBitmap && typeof img.close === 'function') { try { img.close(); } catch (_) {} }
+      if (img instanceof HTMLCanvasElement && img !== tiny) { try { img.width = 1; img.height = 1; } catch (_) {} }
+      src.data = tiny;
+      srcTrack.delete(src);
+      stats.closedTexMB += (w * h * 4) / 1048576;
+      stats.closedTexCount++;
+    }
+  }
+
+  // 释放已被合并下线、且不被任何在场（scene 或任一已加载模型 root）网格引用的源几何 CPU 数组。
+  // 这些几何原先被 districtStream 的 slots.base 强引用一直存活，是加载期 0.9–1.05GB 堆峰值的核心来源。
+  function dietRetired(...extraRoots) {
+    if (!retiredSourceGeos.size) return 0;
+    const live = new Set();
+    scene.traverse(o => { if (o.geometry) live.add(o.geometry); });
+    const roots = [...mobileModelRoots, ...extraRoots];
+    for (const r of roots) { if (r && r.traverse) r.traverse(o => { if (o.geometry) live.add(o.geometry); }); }
+    if (squareContext && squareContext.traverse) squareContext.traverse(o => { if (o.geometry) live.add(o.geometry); });
+    let freed = 0;
+    for (const g of retiredSourceGeos) {
+      if (live.has(g)) { retiredSourceGeos.delete(g); continue; } // 仍被未合并网格共享，交回常规 attrCand 流程保护
+      if (g.userData.__cpuFreed || g.__retiredFreed || g.userData.__gpuBufDropped) { retiredSourceGeos.delete(g); continue; }
+      g.__retiredFreed = true;
+      const isKeep = !!g.userData.__keepCPU;
+      const fb = freeGeometryAttrs(g, isKeep, !isKeep);
+      if (isKeep) g.__partialDone = true;
+      stats.retiredMB += fb / 1048576;
+      stats.retiredGeos++;
+      retiredSourceGeos.delete(g);
+    }
+    stats.retiredMB = +stats.retiredMB.toFixed(2);
+    return freed;
+  }
+  // 预上传瘦身：把一个待渲染网格的几何体放进独立 1×1 离屏场景用 overrideMaterial 真实渲染一次，
+  // WebGLGeometries.update 会创建该几何全部属性的 WebGLBuffer，bindingStates.setup 会创建 index 缓冲并绑定。
+  // 上传完成后立即可安全释放 CPU TypedArray（dispose 已被拦截保证 GPU 缓冲永不删除），不必等首帧后再等巡检窗口，
+  // 从而把加载期合批产生的 ~530MB CPU 顶点堆积压到几乎为零。
+  let warmRT = null, warmScene = null, warmCam = null, warmMat = null;
+  const warmBatchTmp = [];
+  function ensureWarm() {
+    if (warmRT) return;
+    warmRT = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: true });
+    warmScene = new THREE.Scene();
+    warmMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    warmScene.overrideMaterial = warmMat;
+    warmCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+  }
+  function prewarmCandidates(items) {
+    const list = [];
+    const seen = new Set();
+    for (const it of items) {
+      if (!it) continue;
+      const o = it.isMesh ? it : null;
+      const g = o ? o.geometry : it; // allow Mesh or BufferGeometry (Mesh.geometry only — avoids reading mesh fields as geometry)
+      if (!g || !g.isBufferGeometry || g.userData.__cpuFreed || g.userData.__anyCpuFreed || g.userData.__streamDetail || g.userData.__gpuBufDropped || seen.has(g)) continue;
+      const mode = o ? geoMode(g, o) : (g.userData.__keepCPU ? 'skip' : 'free');
+      if (mode !== 'free') continue;
+      seen.add(g);
+      list.push(g);
+    }
+    if (!list.length) return 0;
+    ensureWarm();
+    const prevRT = renderer.getRenderTarget();
+    const prevXr = renderer.xr.enabled;
+    let freedB = 0;
+    try {
+      if (prevXr) renderer.xr.enabled = false;
+      renderer.setRenderTarget(warmRT);
+      for (let i = 0; i < list.length; i += 24) {
+        const slice = list.slice(i, i + 24);
+        for (const g of slice) {
+          try { if (!g.boundingBox) g.computeBoundingBox(); } catch (_) {}
+          try { if (!g.boundingSphere) g.computeBoundingSphere(); } catch (_) {}
+          const tm = new THREE.Mesh(g, warmMat);
+          tm.frustumCulled = false;
+          warmScene.add(tm);
+          warmBatchTmp.push(tm);
+        }
+        renderer.render(warmScene, warmCam);
+        for (const g of slice) {
+          g.userData.__everInScene = true;
+          g.userData.__gpuBufDropped = false;
+          freedB += freeGeometryAttrs(g, false, true);
+          for (const k of Object.keys(g.attributes || {})) attrCand.delete(g.attributes[k]);
+          if (g.index) attrCand.delete(g.index);
+        }
+        for (const tm of warmBatchTmp) warmScene.remove(tm);
+        warmBatchTmp.length = 0;
+      }
+    } catch (_) {
+      for (const tm of warmBatchTmp) { try { warmScene.remove(tm); } catch (__) {} }
+      warmBatchTmp.length = 0;
+    } finally {
+      try { renderer.setRenderTarget(prevRT); renderer.xr.enabled = prevXr; } catch (_) {}
+    }
+    return freedB / 1048576;
+  }
+  function prewarmFree(root) {
+    if (!root || !root.traverse) return 0;
+    const items = [];
+    root.traverse(o => { if (o.isMesh && o.visible && !o.isInstancedMesh && o.geometry) items.push(o); });
+    return prewarmCandidates(items);
+  }
+  window.TC.prewarmOne = (mesh) => prewarmCandidates([mesh]);
+  window.TC.prewarmFree = prewarmFree;
+  window.TC.dietRetired = dietRetired;
+
+  setInterval(() => { try { sweep(); } catch (_) {} }, 1200);
+  const readyPoll = setInterval(() => {
+    if (typeof ready !== 'undefined' && ready) {
+      clearInterval(readyPoll);
+      setTimeout(() => { try { prewarmFree(scene); } catch (_) {} try { sweep('force'); } catch (_) {} }, 300);
+    }
+  }, 300);
+
+  window.TC.ramDiet = {
+    stats, sweep, dietRetired, pendingAttrs: () => attrCand.size,
+    debug: () => {
+      const seenG = new Set(), seenA = new Set(), buckets = {};
+      const addObj = o => {
+        const g = o.geometry; if (!g || seenG.has(g.uuid)) return; seenG.add(g.uuid);
+        const check = (a, tag) => {
+          if (!a || a.__cpuArrayFreed || seenA.has(a)) return;
+          seenA.add(a);
+          if (!a.array) return;
+          let k = 'other';
+          const m = modeCache.get(g);
+          if (a.usage === THREE.DynamicDrawUsage) k = 'dynamicUsage';
+          else if (a.updateRanges && a.updateRanges.length) k = 'updateRanges';
+          else if (g.userData.__keepCPU && (tag === 'position' || tag === 'index')) k = 'batchKeep_pos_idx';
+          else if (m && m.mode === 'skip') k = 'policySkip';
+          else if (attrCand.has(a)) k = 'inCand_pending';
+          else k = 'undrawnOrUnsettled';
+          buckets[k] = (buckets[k] || 0) + a.array.byteLength / 1048576;
+        };
+        for (const k of Object.keys(g.attributes || {})) check(g.attributes[k], k);
+        check(g.index, 'index');
+      };
+      scene.traverse(addObj);
+      const bOut = {};
+      for (const [k, v] of Object.entries(buckets)) bOut[k] = +v.toFixed(1);
+      bOut._retiredPendingGeos = retiredSourceGeos.size;
+      return bOut;
+    }
+  };
+}
+if (TC.mobile) installMobileRamDiet();
 
 let loadedCount = 0;
 let modelLoadFailed = false;
@@ -656,18 +1161,31 @@ const texturesReady = matBank.ready.then(() => {
   if (loadStatusEl) loadStatusEl.textContent = '贴图加载失败，请刷新重试。' + error.message;
   TC.fail(error);return false;
 });
+// R32.2 手机模型装载并发闸门：限制同时下载/解析的大 GLB 数量最多 2 个，避免多个大包 ArrayBuffer 与解压缓冲同时驻留。
+// 桌面保持原样一次性并发装载，逻辑零变化。
+let activeMobileLoads = 0;
+const mobileLoadQueue = [];
+function pumpMobileLoads() {
+  while (activeMobileLoads < 2 && mobileLoadQueue.length) {
+    const job = mobileLoadQueue.shift();
+    activeMobileLoads++;
+    job();
+  }
+}
 MODEL_SPECS.forEach((spec) => {
-  gltfLoader.load(
+  const startLoad = (onDone) => gltfLoader.load(
     `assets/models_opt/${spec.file}`,
-    (gltf) => {
+    async (gltf) => {
+     try {
       const root = gltf.scene;
+      if (TC.mobile) mobileModelRoots.push(root);
       if (spec.group === bjGroup) root.userData.__file = spec.file;
       const affordableShadow = spec.group === bjGroup && spec.file !== 'fc_trees.glb';
       matBank.applyToObject(root, spec.cast && (!IS_FAST || affordableShadow), spec.recv);
       if (spec.group === bjGroup) { palaceCraft.register(root); fineAssets.register(root); mountHardware(root,matBank);root.traverse(o=>{
        if(IS_FAST&&o.isMesh&&!o.isInstancedMesh&&o.geometry.index?.count>=16500&&/^(Taihe_|Inner_axis|Inner_and_outer|Gate_of_|Meridian_gate|Imperial_garden)/.test(o.name)){
           o.updateWorldMatrix(true,false);
-          if(IS_FAST&&o.matrixWorld.equals(new THREE.Matrix4()))batchList.push(o)
+          if(IS_FAST&&o.matrixWorld.equals(new THREE.Matrix4())){batchList.push(o);o.geometry.userData.__keepCPU=true}
        }
        if(!o.isInstancedMesh||!['Cast domes','Escutcheons','Ring pulls'].includes(o.name))return;
        const s=o.boundingSphere;if(!s)return;
@@ -694,7 +1212,10 @@ MODEL_SPECS.forEach((spec) => {
         insulaFacadeObj = root;
         insulaFacadeObj.visible = !isCutawayActive;
       }
-      if ((IS_BAKED || IS_BALANCED_DESKTOP || (HIGH&&!TC.mobile)) && spec.group === bjGroup && ['fc_walls_wumen.glb', 'fc_outer_court.glb', 'fc_inner_jingshan.glb', 'fc_south_zuzhe.glb'].includes(spec.file)) mergeStaticRoot(root, matBank);
+      if ((IS_BAKED || IS_BALANCED_DESKTOP || (HIGH&&!TC.mobile)) && spec.group === bjGroup && ['fc_walls_wumen.glb', 'fc_outer_court.glb', 'fc_inner_jingshan.glb', 'fc_south_zuzhe.glb'].includes(spec.file)) {
+        if (!TC.mobile) mergeStaticRoot(root, matBank);
+        else await enqueueMobileMerge(() => mergeStaticRootMobile(root, matBank));
+      }
       spec.group.add(root);
       if (TC.hdLite && spec.group === bjGroup && liteLayerState.palace && !litePalaceVisible(spec.file, liteLayerState.palace)) root.visible = false;
       if (spec.group === bjGroup) palaceRoots.push(root);
@@ -707,7 +1228,10 @@ MODEL_SPECS.forEach((spec) => {
       if (loadedCount === MODEL_SPECS.length) {
         Promise.all([texturesReady, fineAssets.start(),skyEnv.daylightReady]).then(async ([ok]) => {
           if(ok){if(BJ&&!(TC.mobile&&!IS_FAST))await squareContext.userData.ready;
-          if((IS_BAKED||IS_BALANCED_DESKTOP)&&BJ&&squareContext)mergeStaticRoot(squareContext,matBank);
+          if((IS_BAKED||IS_BALANCED_DESKTOP)&&BJ&&squareContext){
+            if(!TC.mobile)mergeStaticRoot(squareContext,matBank);
+            else await enqueueMobileMerge(() => mergeStaticRootMobile(squareContext, matBank));
+          }
           // R27 P0（R28 扩展到桌面均衡档）：加载遮罩内预取全部特写/近景陈设 LOD，并预热宫城近景材质分支与贴图。
           // R28 加固：相机/材质/瓦棱可见性统一在 finally 恢复并标脏阴影，任何异常都不会污染首帧状态。
           const __doWarm = IS_BAKED && BJ && !TC.mobile && !TC.hdLite;
@@ -915,6 +1439,9 @@ MODEL_SPECS.forEach((spec) => {
           TC.fail(err);
         });
       }
+     } finally {
+      onDone();
+     }
     },
     undefined,
     (err) => {
@@ -923,8 +1450,12 @@ MODEL_SPECS.forEach((spec) => {
       if (loadStatusEl) {
         loadStatusEl.textContent = '模型加载失败，请刷新重试。文件 ' + spec.file;
       }
+      onDone();
     }
   );
+  if (!TC.mobile) { startLoad(() => {}); return; }
+  mobileLoadQueue.push(() => startLoad(() => { activeMobileLoads--; pumpMobileLoads(); }));
+  pumpMobileLoads();
 });
 
 // ---------- 5. CAMERA FLIGHT & AUDIO ----------

@@ -133,22 +133,96 @@ if(!fixed&&!navigator.onLine&&location.protocol!=='file:'){
  await Promise.race([checked,new Promise(done=>setTimeout(done,1800))]);
  if(!stored.includes(selected)){choose(!stored.length);return}
 }
-// iOS Safari 因内存峰值直接终止标签页（jetsam）时不会触发 JS 异常，只会静默重开原 URL；
-// 用带时间戳的 sessionStorage 识别「首帧前被杀」，按 1024 → 512 → 普通 baked 逐级自动退让，杜绝死循环重载。
-if(mobile&&isHd&&selected==='baked-hd'&&q.get('hd')!=='full'&&location.protocol!=='file:'){
+// R32.2 跨杀页手机内存护栏（localStorage 账本 + 单向阶梯退让，绝不循环重开同一档位）：
+// iOS jetsam 强杀 WebContent 时不触发任何 JS 异常，且 sessionStorage 在杀页后可能丢失、
+// firstFrame 后立即清除标记又会导致“首帧后内存峰值”闪退重开同一 URL 的循环（最终触发 Safari「重复出现问题」锁屏）。
+// 本账本跨进程存活，并覆盖首帧后 60 秒前台稳定期 + 正常关闭标签页 pagehide 清理：
+//   baked-hd 1024 → baked-hd 512 → 普通 baked 512 → fast → 纯 DOM 静态恢复卡（不建 WebGL 上下文，永不再次被杀）。
+// 只有 localStorage 可用时才允许自动跳档；不可用则完全关闭自动跳档，杜绝死循环。
+const MOB_GK='tc_mob_guard_v2';
+let mobLSOk=false,mobFirstFrameDone=false;
+try{const t='__tc_ls_probe__';localStorage.setItem(t,'1');localStorage.removeItem(t);mobLSOk=true}catch(_){mobLSOk=false}
+function mobReadLedger(){if(!mobLSOk)return null;try{return JSON.parse(localStorage.getItem(MOB_GK)||'null')}catch(_){return null}}
+function mobWriteLedger(v){if(!mobLSOk)return false;try{localStorage.setItem(MOB_GK,JSON.stringify(v));return true}catch(_){return false}}
+function mobRungOf(tier,qq){if(tier==='baked-hd'||tier==='baked')return(qq.get('hd')==='lite512'||qq.get('tex')==='512')?1:0;return 0}
+function mobNextTarget(tier,rung){
+ if(tier==='baked-hd'&&rung===0)return{tier:'baked-hd',rung:1,params:{quality:'baked-hd',hd:'lite512',tex:'512'}};
+ if(tier==='baked-hd'&&rung===1)return{tier:'baked',rung:1,params:{quality:'baked',tex:'512'}};
+ if(tier==='baked'&&rung===0)return{tier:'baked',rung:1,params:{quality:'baked',tex:'512'}};
+ if(tier==='baked'&&rung===1)return{tier:'fast',rung:0,params:{quality:'fast'}};
+ return{tier:'static',rung:0,params:null};
+}
+function mobUrlFor(params){
+ const u=new URL(location.href);
+ for(const k of ['hd','tex','auto'])u.searchParams.delete(k);
+ if(params)for(const[k,v]of Object.entries(params))u.searchParams.set(k,v);
+ return u;
+}
+function renderMobSafeCard(why){
  try{
-  const gk='tc_hd_guard_v1',prev=JSON.parse(sessionStorage.getItem(gk)||'null');
-  const recent=prev&&typeof prev.t==='number'&&(Date.now()-prev.t<180000),step=recent?String(prev.s||'0'):'0';
-  const u=new URL(location.href);
-  if(q.get('hd')==='lite512'||q.get('tex')==='512'){
-   // step='512' 表示 512 阶段已开跑但未出首帧即被系统杀掉；step='nav512' 只是 1024 页刚跳过来、本次 512 还没运行。
-   if(step==='512'){u.searchParams.set('quality','baked');u.searchParams.set('auto','mem');u.searchParams.delete('hd');u.searchParams.delete('tex');sessionStorage.removeItem(gk);location.replace(u);return}
-   sessionStorage.setItem(gk,JSON.stringify({s:'512',t:Date.now()}));
-  }else{
-   if(step==='1'){u.searchParams.set('hd','lite512');u.searchParams.set('tex','512');sessionStorage.setItem(gk,JSON.stringify({s:'nav512',t:Date.now()}));location.replace(u);return}
-   sessionStorage.setItem(gk,JSON.stringify({s:'1',t:Date.now()}));
-  }
+  window.__TC_CHOOSE__=true;
+  TCGuard.hold&&TCGuard.hold();
+  const overlay=$('loading-overlay');if(!overlay)return;
+  overlay.classList.remove('hidden');
+  overlay.style.cssText='visibility:visible;opacity:1;pointer-events:auto;display:block;background:linear-gradient(180deg,#071918f2,#061915f8) center/cover;z-index:2147483646';
+  const wrap=document.createElement('div');
+  wrap.style.cssText='max-width:430px;margin:0 auto;padding:44px 22px 32px;color:#f2ead8;text-align:center;font:14px/1.75 "PingFang SC","Microsoft YaHei",system-ui,sans-serif';
+  wrap.innerHTML='<div style="font-size:13px;letter-spacing:.2em;color:#d9b469">双城纪 · 手机内存保护</div>'+
+   '<h2 style="margin:10px 0 12px;font-size:22px;color:#fff6df">已避开系统内存红线</h2>'+
+   '<p style="margin:0 0 18px;color:#c9c2b4;font-size:13px">当前设备剩余内存不足，继续强开高档位会被 iOS / 安卓系统反复关闭网页（“重复出现问题”）。我们已停止自动重载。若后台开了很多网页或应用，可先清理后台。</p>';
+  const mkBtn=(text,params,bg,color)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.style.cssText=`display:block;width:100%;margin:10px 0;padding:13px 14px;border:0;border-radius:10px;font-weight:700;font-size:15px;background:${bg};color:${color};cursor:pointer`;b.onclick=()=>{mobWriteLedger({tier:params.quality,rung:mobRungOf(params.quality,new URLSearchParams(params)),state:'user',t0:Date.now(),chain:0});location.href=mobUrlFor(params).href};wrap.appendChild(b)};
+  mkBtn('再试一次贴图模式',{quality:'baked'},'#e8d5a7','#182f2a');
+  mkBtn('进入轻量模式（最轻最快）',{quality:'fast'},'#2c4a44','#fff6df');
+  const links=document.createElement('div');links.style.cssText='margin-top:14px;display:flex;justify-content:center;gap:20px;font-size:13px';
+  const a1=document.createElement('a');a1.textContent='先看图览';a1.href='../atlas/index.html?city='+city+'&shot='+poster;a1.style.color='#f2ead8';
+  const a2=document.createElement('a');a2.textContent='返回目录';a2.href='../index.html';a2.style.color='#f2ead8';
+  links.append(a1,a2);wrap.appendChild(links);
+  overlay.replaceChildren(wrap);
  }catch(_){}
+}
+window.TCMobStep=function(why){
+ if(!mobile||window.TC?.closing)return false;
+ if(!mobLSOk){renderMobSafeCard(why||'nols');return true}
+ const curTier=selected,curRung=mobRungOf(selected,q),prev=mobReadLedger();
+ const next=mobNextTarget(curTier,curRung),chain=(prev&&typeof prev.chain==='number'?prev.chain:0)+1;
+ window.__TC_CHOOSE__=true;TCGuard.hold&&TCGuard.hold();
+ if(next.tier==='static'||chain>=4){
+  mobWriteLedger({tier:curTier,rung:curRung,state:'static',t0:Date.now(),chain});
+  renderMobSafeCard(why||'ladder-end');return true;
+ }
+ mobWriteLedger({tier:next.tier,rung:next.rung,state:'nav',t0:Date.now(),chain});
+ TCGuard.redirecting=true;
+ try{location.replace(mobUrlFor(next.params))}catch(_){renderMobSafeCard('nav-fail')}
+ return true;
+};
+window.TCMobMarkOk=function(){
+ mobFirstFrameDone=true;
+ if(!mobile||!mobLSOk)return;
+ let visibleMs=0,last=Date.now();
+ const iv=setInterval(()=>{
+  const now=Date.now(),dt=now-last;last=now;
+  if(document.visibilityState==='visible')visibleMs+=dt;
+  if(visibleMs<60000)return;
+  clearInterval(iv);
+  const L=mobReadLedger();
+  if(L&&L.state==='booting')mobWriteLedger({...L,state:'ok',t0:Date.now()});
+ },3000);
+};
+addEventListener('pagehide',ev=>{
+ if(!ev.persisted&&mobFirstFrameDone&&mobLSOk){const L=mobReadLedger();if(L&&L.state==='booting')mobWriteLedger({...L,state:'ok',t0:Date.now()})}
+});
+if(mobile&&!fixed&&['baked-hd','baked','fast'].includes(selected)&&location.protocol!=='file:'&&mobLSOk){
+ const curRung=mobRungOf(selected,q),L=mobReadLedger(),stale=!L||typeof L.t0!=='number'||(Date.now()-L.t0>21600000);
+ if(!stale&&L.state==='nav'&&L.tier===selected&&L.rung===curRung){
+  // 刚刚按账本跳到目标档的首次执行：写入 booting 开始计生存期，不触发跳档
+  mobWriteLedger({...L,state:'booting',t0:Date.now()});
+ }else if(!stale&&(L.state==='booting'||L.state==='static')&&L.tier===selected&&L.rung===curRung){
+  // 上一次同档同参数启动后未完成稳定期即被系统杀掉（或已停在静态保护卡）
+  if(L.state==='static'){renderMobSafeCard('static-stay');return}
+  window.TCMobStep('killed:'+selected+'@'+curRung);return;
+ }else{
+  mobWriteLedger({tier:selected,rung:curRung,state:'booting',t0:Date.now(),chain:0});
+ }
 }
 // A tier without gzip can start on browsers that have WebGL 2 but no decompressor.
 const codecOf=g=>g&&(g.codec||(g.gzip?'gzip':'raw'));
@@ -273,7 +347,7 @@ function receive(id,i,b64){const dest=parts.get(id);if(!dest)return;
  if(Uint8Array.fromBase64)dest[i]=Uint8Array.fromBase64(b64);
  else{const s=atob(b64),b=new Uint8Array(s.length);for(let j=0;j<s.length;j++)b[j]=s.charCodeAt(j);dest[i]=b}
 }
-const firstFrame=()=>{try{sessionStorage.removeItem('tc_ctx_retry');sessionStorage.removeItem('tc_hd_guard_v1')}catch(_){}TCGuard.firstFrame()},fail=e=>{dead=true;TCGuard.fail(e)};
+const firstFrame=()=>{mobFirstFrameDone=true;try{sessionStorage.removeItem('tc_ctx_retry');sessionStorage.removeItem('tc_hd_guard_v1')}catch(_){}window.TCMobMarkOk&&window.TCMobMarkOk();TCGuard.firstFrame()},fail=e=>{dead=true;TCGuard.fail(e)};
 const audioPack=mobile&&quality!=='ultra'&&files.start.find(g=>g.items[0]?.[0].startsWith('assets/audio/'));
 let voice;
 function enableAudio(){
@@ -309,6 +383,7 @@ $('cinema-canvas').addEventListener('webglcontextlost',e=>{
    const gl=cv&&(cv.getContext('webgl2')||cv.getContext('webgl'));
    if(gl&&!gl.isContextLost()){done();return}
    let retried=false;try{retried=sessionStorage.getItem('tc_ctx_retry')==='1';if(!retried)sessionStorage.setItem('tc_ctx_retry','1')}catch(_){}
+   if(window.TCMobStep){box.textContent='正在切换低内存画质以恢复画面…';window.TCMobStep('ctxlost-12s');return}
    if(!retried){box.textContent='正在自动重新载入场景…';location.reload()}
    else{box.remove();fail(Error('图形上下文未恢复，请重新载入，或改用轻量模式'))}
   },12000);

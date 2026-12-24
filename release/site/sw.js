@@ -17,11 +17,19 @@ self.addEventListener('fetch',e=>{
  // A page already open during an upgrade may ask for an earlier script.
  // Let its integrity check decide. Never substitute another build from the cache.
  const remote=()=>fetch(req,{cache:'no-store'});
- const hit=()=>caches.open(store).then(c=>c.match(root+'.cached/'+key)).catch(()=>null);
- if(asked&&asked!==version){e.respondWith(remote());return}
- // Reload normally goes to the network so an online refresh can pick up a new build;
- // if the network is unavailable (offline classroom), fall back to the complete cached copy.
- if(req.cache==='reload'){e.respondWith((async()=>{try{return await remote()}catch(err){const h=await hit();if(h)return h;throw err}})());return}
+ const hitKey=k=>caches.open(store).then(c=>c.match(root+'.cached/'+k)).catch(()=>null);
+ const hit=()=>hitKey(key);
+ if(asked&&asked!==version){
+   // 老页面在换版瞬间请求旧脚本：若本地缓存里恰好有该精确哈希的对象就还给它（SRI 一致），否则联网。
+   e.respondWith((async()=>{const exact=await hitKey(asked);return exact||remote()})());
+   return;
+ }
+ // 在线导航/无版本参数的 HTML 一律先联网取最新页面（保证有缓存的用户打开书签也能拿到新版）；
+ // 断网（离线教室）时才回退到「课前缓存」保存的完整副本。
+ if(req.cache==='reload'||req.mode==='navigate'||req.destination==='document'||(p.endsWith('.html')&&!asked)){
+   e.respondWith((async()=>{try{return await remote()}catch(err){const h=await hit();if(h)return h;throw err}})());
+   return;
+ }
  e.respondWith((async()=>{
    const h=await hit();
    if(h)return h;
