@@ -101,7 +101,10 @@ export function createSquare(parent, bank, gltfLoader, renderer) {
       const img=tex.image,limit=TC.hdLite?(TC.texCap||1024):TC.mobile?1024:(img.width>4600 || bank.tier!=='ultra' && model.name!=='sq_plaza_monument' || bank.tier==='baked') ? 2048 : (isFast?1024:bank.tier==='balanced'?2048:4096);
       if((!TC.rich||TC.hdLite) && (TC.mobile || bank.tier!=='ultra'||TC.hdLite) &&img.width>limit && typeof ImageBitmap!=='undefined' && img instanceof ImageBitmap){
         try{
-          const scaled=await createImageBitmap(img,{resizeWidth:limit,resizeHeight:Math.round(limit*img.height/img.width),resizeQuality:'high',colorSpaceConversion:'none',premultiplyAlpha:'none'});
+          const tw=limit,th=Math.max(1,Math.round(limit*img.height/img.width));
+          let scaled=await createImageBitmap(img,{resizeWidth:tw,resizeHeight:th,resizeQuality:'high',colorSpaceConversion:'none',premultiplyAlpha:'none'});
+          if(scaled&&(scaled.width!==tw||scaled.height!==th)){try{scaled.close?.()}catch(_){}scaled=null}
+          if(!scaled){const c=document.createElement('canvas');c.width=tw;c.height=th;c.getContext('2d').drawImage(img,0,0,tw,th);if(TC.mobile){try{scaled=await createImageBitmap(c);c.width=1;c.height=1}catch(_){scaled=c}}else scaled=c}
           tex.image=scaled;tex.needsUpdate=true;img.close();
         }catch(e){ /* Retain the unscaled source on older browsers. */ }
       }

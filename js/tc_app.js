@@ -133,7 +133,7 @@ function applyViewportScale() {
   const dev = window.devicePixelRatio || 1;
   // Desktop balanced/ultra render at native resolution: no pixel-budget downscale.
   // Only the light tier and phones still get a bounded cap so weak hardware survives.
-  const cap = TC.mobile ? (IS_FAST ? (mobileMotion ? 260000 : 365000) : IS_BAKED ? 1080000 : HIGH ? 640000 : 393000) : 0;
+  const cap = TC.mobile ? (IS_FAST ? (mobileMotion ? 260000 : 365000) : IS_BAKED ? (mobileMotion ? (TC.rich ? 640000 : 720000) : 1080000) : HIGH ? 640000 : 393000) : 0;
   let dpr;
   if (TC.mobile) dpr = Math.min(dev, IS_FAST ? (mobileMotion ? .85 : 1) : IS_BAKED ? 2 : HIGH ? 1.1 : 1, Math.sqrt(cap / (w * h))) * scale;
   else if (HIGH || IS_BAKED) dpr = Math.max(1, dev) * scale;
@@ -217,35 +217,71 @@ const texCap=TC.texCap??(TC.mobile?1024:(TC.hdLite?1024:0));
 window.__TC_TEX__={cap:texCap,loads:0,resized:0,failed:0,orig:[]};
 if(texCap){
   // GLTFLoader 的 textureLoader 属于每次 parse 创建的 GLTFParser，必须通过 register 拿到真实实例。
+  // Safari<17 / Firefox<98 下 GLTFLoader 默认选 TextureLoader(<img>) 绕开 ImageBitmapLoader，这里统一替换为我们缩放过的 ImageBitmapLoader。
   gltfLoader.register(parser=>{
-    const tl=parser.textureLoader;
-    if(!tl?.isImageBitmapLoader)return {name:'tcTexCap'};
+    const isIB=parser.textureLoader?.isImageBitmapLoader===true;
+    const tl=isIB?parser.textureLoader:new THREE.ImageBitmapLoader(parser.options?.manager||THREE.DefaultLoadingManager);
+    if(!isIB){
+      if(parser.options?.crossOrigin)tl.setCrossOrigin(parser.options.crossOrigin);
+      if(parser.options?.requestHeader)tl.setRequestHeader(parser.options.requestHeader);
+      parser.textureLoader=tl;
+      window.__TC_TEX__.swappedIB=(window.__TC_TEX__.swappedIB||0)+1;
+    }
     window.__TC_TEX__.isIB=true;
-    let chain=Promise.resolve();
+    const queue=[];let running=0;
+    const pump=()=>{while(running<3&&queue.length){const job=queue.shift();running++;job().finally(()=>{running--;pump();});}};
     tl.load=function(url,onLoad,onProgress,onError){
       window.__TC_TEX__.loads++;
-      tl.manager?.itemStart?.(url);
-      const job=chain.then(async()=>{
+      const loadUrl=tl.manager?.resolveURL?tl.manager.resolveURL(url):url;
+      tl.manager?.itemStart?.(loadUrl);
+      queue.push(async()=>{
         try{
-          const res=await fetch(url,{credentials:tl.crossOrigin==='anonymous'?'same-origin':'include',headers:tl.requestHeader});
+          const res=await fetch(loadUrl,{credentials:tl.crossOrigin==='anonymous'?'same-origin':'include',headers:tl.requestHeader||undefined});
           if(!res.ok)throw Error('图片载入失败 '+res.status);
           const blob=await res.blob();
-          let bmp;
-          try{bmp=await createImageBitmap(blob,{premultiplyAlpha:'none',colorSpaceConversion:'none'})}
-          catch(_){bmp=await createImageBitmap(blob)}
-          if(Math.max(bmp.width,bmp.height)>texCap){
-            const s=texCap/Math.max(bmp.width,bmp.height),w=Math.max(1,Math.round(bmp.width*s)),h=Math.max(1,Math.round(bmp.height*s));
-            let small=null;
-            try{small=await createImageBitmap(bmp,{resizeWidth:w,resizeHeight:h,resizeQuality:'high',premultiplyAlpha:'none',colorSpaceConversion:'none'})}catch(_){}
-            if(!small){const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(bmp,0,0,w,h);small=c}
-            bmp.close?.();bmp=small;
-            window.__TC_TEX__.resized++;if(window.__TC_TEX__.orig.length<8)window.__TC_TEX__.orig.push([w,h,small?.width||0,small?.height||0]);
+          let out=null,bmp=null,w=0,h=0;
+          if(typeof createImageBitmap==='function'){
+            try{bmp=await createImageBitmap(blob,{premultiplyAlpha:'none',colorSpaceConversion:'none'});}
+            catch(_){try{bmp=await createImageBitmap(blob);}catch(_){bmp=null;}}
           }
-          onLoad?.(bmp);
+          if(bmp){
+            w=bmp.width;h=bmp.height;
+            out=bmp;
+            if(Math.max(w,h)>texCap){
+              const s=texCap/Math.max(w,h),rw=Math.max(1,Math.round(w*s)),rh=Math.max(1,Math.round(h*s));
+              let small=null;
+              try{small=await createImageBitmap(bmp,{resizeWidth:rw,resizeHeight:rh,resizeQuality:TC.mobile?'medium':'high',premultiplyAlpha:'none',colorSpaceConversion:'none'});}catch(_){}
+              // 老版 iOS Safari 会静默忽略 resizeWidth 返回 4096 原图；核验实际宽高，不符就用 2D canvas 精确重绘并转 ImageBitmap。
+              if(small&&(small.width!==rw||small.height!==rh)){try{small.close?.()}catch(_){}small=null}
+              if(!small){
+                const c=document.createElement('canvas');c.width=rw;c.height=rh;
+                const ctx=c.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality=TC.mobile?'medium':'high';
+                ctx.drawImage(bmp,0,0,rw,rh);
+                window.__TC_TEX__.canvasFallbacks=(window.__TC_TEX__.canvasFallbacks||0)+1;
+                if(TC.mobile){try{small=await createImageBitmap(c);c.width=1;c.height=1}catch(_){small=c}}else small=c;
+              }
+              if(small){if(small!==bmp){try{bmp.close?.()}catch(_){}}out=small;}
+              window.__TC_TEX__.resized++;
+            }
+            w=out.width;h=out.height;
+          }else{
+            // 极老 WebView 无 createImageBitmap 的保底：HTMLImageElement + canvas 精确缩放。
+            const objUrl=URL.createObjectURL(blob);
+            let img=null;
+            try{img=await new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=rej;im.src=objUrl;});}finally{try{URL.revokeObjectURL(objUrl)}catch(_){}}
+            w=img.naturalWidth||img.width;h=img.naturalHeight||img.height;
+            const s=Math.min(1,texCap/Math.max(w,h)),rw=Math.max(1,Math.round(w*s)),rh=Math.max(1,Math.round(h*s));
+            const c=document.createElement('canvas');c.width=rw;c.height=rh;
+            c.getContext('2d').drawImage(img,0,0,rw,rh);
+            if(rw!==w||rh!==h)window.__TC_TEX__.resized++;
+            out=c;w=rw;h=rh;
+          }
+          if(window.__TC_TEX__.orig.length<6000)window.__TC_TEX__.orig.push({w,h});
+          onLoad?.(out);
         }catch(e){window.__TC_TEX__.failed++;onError?.(e)}
-        finally{tl.manager?.itemEnd?.(url)}
+        finally{tl.manager?.itemEnd?.(loadUrl)}
       });
-      chain=job.catch(()=>{});
+      pump();
     };
     return {name:'tcTexCap'};
   });
@@ -612,7 +648,10 @@ function mergeStaticRoot(root, bank) {
 let loadedCount = 0;
 let modelLoadFailed = false;
 const palaceRoots = [];
-const texturesReady = matBank.ready.then(() => true, error => {
+const texturesReady = matBank.ready.then(() => {
+  if (TC.mobile) { try { TC.releaseAssetBlobs?.([...matBank.images.keys()]); } catch (_) {} }
+  return true;
+}, error => {
   modelLoadFailed = true;
   if (loadStatusEl) loadStatusEl.textContent = '贴图加载失败，请刷新重试。' + error.message;
   TC.fail(error);return false;

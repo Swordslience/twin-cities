@@ -46,6 +46,8 @@
    // 仅内存/显存/图形上下文/WASM/文件读取压力类错误自动降载；缺文件或版本不一致直接报错，避免无意义重载。
    if(!/图形上下文丢失|context.?lost|Aborted|out of memory|内存|显存|allocation failed|Array buffer|INSUFFICIENT_RESOURCES|NotReadableError|WebAssembly|ERR_FAILED|ERR_OUT_OF_MEMORY/i.test(msg))return null;
    const low=q.get('hd')==='lite512'||q.get('tex')==='512';
+   const isMob=window.TC?!!window.TC.mobile:(typeof window.TCIsMobile==='function'&&window.TCIsMobile());
+   if(isMob&&!low)return {quality:null,hd:'lite512',tex:'512'};
    if(low){
      // 在线完整版仍有「贴图模式（非高清）」可兜底：降到 512 仍失败时自动切过去，保证能上课；离线单档包没有该档则停在错误页。
      const city=document.body.dataset.chapter||'beijing';

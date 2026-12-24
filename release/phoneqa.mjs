@@ -44,7 +44,7 @@ try{
  await p.tap('#beijing');const frame=await (await p.waitForSelector('#beijing-screen')).contentFrame();
  await frame.waitForSelector('.tc-card[data-tier="fast"]',{timeout:20000});
  data.chooser=await frame.evaluate(()=>({cards:document.querySelectorAll('.tc-card').length,head:document.querySelector('.tc-choose h2')?.textContent,tour:getComputedStyle(document.getElementById('tour')).display}));
- assert(data.chooser.cards===3&&data.chooser.tour==='none');
+ assert(data.chooser.cards===4&&data.chooser.tour==='none');
  await frame.tap('.tc-card[data-tier="fast"]');
  await ready(frame);
  assert(await p.evaluate(()=>!!document.fullscreenElement));data.stillFull=true;
@@ -82,7 +82,7 @@ try{
  await p.tap('#beijing');await p.waitForSelector('.tc-card');
  // No automatic tier, even on Save-Data: the chooser appears and nothing heavy is fetched yet.
  assert(parts===initialParts);data.saver=await p.evaluate(()=>({cards:document.querySelectorAll('.tc-card').length,url:location.href}));
- assert(data.saver.cards===3&&!data.saver.url.includes('quality='));
+ assert(data.saver.cards===4&&!data.saver.url.includes('quality='));
  await setup();traffic=0;parts=0;await p.goto(root+'atlas/index.html?city=beijing');
  await p.waitForFunction(()=>document.querySelector('#image')?.naturalWidth>0);data.guideBytes=traffic;assert(parts===0);
  await snap('guide');await p.tap('#next');

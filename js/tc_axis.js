@@ -1,5 +1,24 @@
 import * as T from '../vendor/three/build/three.module.js';
 
+// 手机端丹陛石照片贴片同样受 texCap 约束（原图约 1MP 直传 <img>），桌面保持原尺寸不变。
+async function loadAxisStone(bank,name){
+  const img=await bank.loader.loadAsync('assets/axis/'+name+'.png');
+  const tc=typeof window!=='undefined'?window.TC:null,cap=tc&&tc.mobile?(tc.texCap||1024):0;
+  if(cap>0){
+    const bw=img.naturalWidth||img.width,bh=img.naturalHeight||img.height;
+    if(Math.max(bw,bh)>cap){
+      try{
+        const s=cap/Math.max(bw,bh),cw=Math.max(1,Math.round(bw*s)),ch=Math.max(1,Math.round(bh*s));
+        const cv=document.createElement('canvas');cv.width=cw;cv.height=ch;
+        const ctx=cv.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='medium';ctx.drawImage(img,0,0,cw,ch);
+        if(typeof createImageBitmap==='function'){try{const ib=await createImageBitmap(cv);cv.width=1;cv.height=1;return ib;}catch(_){return cv;}}
+        return cv;
+      }catch(_){}
+    }
+  }
+  return img;
+}
+
 // Paint is generated once per scene. The fascias are registered per bay,
 // independent of the repeating UVs of the beams behind them.
 function drawing(bank,w,h,paint){
@@ -113,7 +132,7 @@ function stones(bank){
       `);
     };
     bank.materials['mat_bj_danbi'+i]=m;
-    return bank.loader.loadAsync('assets/axis/'+name+'.png').then(img=>{photo.image=img;photo.needsUpdate=true;});
+    return loadAxisStone(bank,name).then(img=>{photo.image=img;photo.needsUpdate=true;});
   });
   return Promise.all(jobs);
 }
@@ -369,7 +388,7 @@ function stonesBaked(bank){
     photo.anisotropy=bank.maxAniso;
     const m=new T.MeshLambertMaterial({map:photo,color:0xf2e8d8});
     bank.materials['mat_bj_danbi'+i]=m;
-    return bank.loader.loadAsync('assets/axis/'+name+'.png').then(img=>{photo.image=img;photo.needsUpdate=true;});
+    return loadAxisStone(bank,name).then(img=>{photo.image=img;photo.needsUpdate=true;});
   }));
 }
 export function dressAxis(bank,tier='balanced'){

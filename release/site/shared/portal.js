@@ -12,8 +12,8 @@ const mb=n=>(n/1e6).toFixed(1)+' MB';
 $('city').value=param.get('city')==='rome'?'rome':'beijing';
 $('tier').value=$('city').value==='beijing'?(window.TCDesktopBaked&&hasHd?'baked-hd':'baked'):'ultra';
 function syncTier(){
- const isRome=$('city').value==='rome',phone=!!window.TCPhone,noHd=!isRome&&(!hasHd||phone);
- for(const v of ['baked','baked-hd']){const opt=$('tier').querySelector('option[value="'+v+'"]');if(opt){const off=isRome||(v==='baked-hd'&&noHd);opt.disabled=off;opt.hidden=off}}
+ const isRome=$('city').value==='rome',noHd=!isRome&&!hasHd;
+ for(const v of ['baked','baked-hd']){const opt=$('tier').querySelector('option[value="'+v+'"]');if(opt){const off=isRome||(v==='baked-hd'&&noHd);opt.disabled=off;opt.hidden=off;if(v==='baked-hd')opt.textContent=(window.TCPhone||/iPhone|iPod|Android/i.test(navigator.userAgent))?'贴图模式（高清版 · 手机进阶 · 自动省显存）':'贴图模式（高清版 · 电脑 / 核显笔记本 · 原尺寸浮雕）'}}
  if(isRome&&['baked','baked-hd'].includes($('tier').value))$('tier').value='ultra';
  if(!isRome&&!['ultra','baked','baked-hd','fast'].includes($('tier').value))$('tier').value=(window.TCDesktopBaked&&hasHd)?'baked-hd':'baked';
  if(!isRome&&$('tier').value==='baked-hd'&&noHd)$('tier').value='baked';
@@ -21,8 +21,8 @@ function syncTier(){
 function showVersion(){
  const el=$('ver');if(!el)return;
  const isRome=$('city').value==='rome';
- const hw=file?'本机直开版':isRome?'桌面端 / 手机：古罗马篇可选「最高画质」或「轻量模式」':(window.TCPhone?'手机 / 触控设备：默认标准贴图':'电脑 / 核显笔记本：'+(window.TCDesktopBaked?'默认贴图模式（高清版），也可在选档页切换':'可在选档页选「贴图模式（高清版）」'));
- el.textContent='版本 R31.0　·　资源清单 '+BOOK.id.slice(0,8)+'　·　'+hw;
+ const hw=file?'本机直开版':isRome?'桌面端 / 手机：古罗马篇可选「最高画质」或「轻量模式」':(window.TCPhone?'手机：默认标准贴图，也可选高清版（自动兼容）':'电脑 / 核显笔记本：'+(window.TCDesktopBaked?'默认贴图模式（高清版），也可在选档页切换':'可在选档页选「贴图模式（高清版）」'));
+ el.textContent='版本 R32.1　·　资源清单 '+BOOK.id.slice(0,8)+'　·　'+hw;
 }
 syncTier();showVersion();
 // Entry pages no longer carry a quality preset: every chapter asks the visitor to pick a tier on arrival.
@@ -137,7 +137,7 @@ async function menu(){
 }
 const preview=()=>{showVersion();return menu().catch(e=>$('status').textContent=e.message)};
 $('city').onchange=()=>{syncTier();preview()};$('tier').onchange=preview;
-$('cache').onclick=()=>{const asked=param.get('tier');if(tiers.includes(asked)&&!($('city').value==='rome'&&asked.startsWith('baked'))&&!(asked==='baked-hd'&&(!hasHd||window.TCPhone)))$('tier').value=asked;dial.showModal();preview()};
+$('cache').onclick=()=>{const asked=param.get('tier');if(tiers.includes(asked)&&!($('city').value==='rome'&&asked.startsWith('baked'))&&!(asked==='baked-hd'&&!hasHd))$('tier').value=asked;dial.showModal();preview()};
 $('close').onclick=()=>dial.close();dial.oncancel=e=>{if(running)e.preventDefault()};
 async function remove(){
  const id=edition();if(!confirm('清除本章此档缓存？其他已缓存档位共用的内容会保留。'))return;

@@ -41,9 +41,17 @@ export class TwinCitiesMaterialBank {
         // for each combination of sampler, format and color space.
         // 高清低显存兼容档：材质库 diffuse 贴图封顶 1024，避免 4K/2K 图片在核显上叠满共享显存。
         if(TC.hdLite||TC.mobile){
-          const matCap=TC.mobile?1024:(TC.texCap||1024);
+          const matCap=TC.texCap||1024;
           const bw=bitmap.naturalWidth||bitmap.width,bh=bitmap.naturalHeight||bitmap.height;
-          if(Math.max(bw,bh)>matCap){
+          if(TC.mobile){
+            // 手机端：外置贴图统一经 canvas 精确缩放后转为紧凑 ImageBitmap（不依赖 createImageBitmap 的 resizeWidth），
+            // 并立即释放 canvas 背板，避免 <img> 解码缓存与 canvas 双重驻留。
+            try{
+              const s=Math.max(bw,bh)>matCap?matCap/Math.max(bw,bh):1,cw=Math.max(1,Math.round(bw*s)),ch=Math.max(1,Math.round(bh*s));
+              const cv=document.createElement('canvas');cv.width=cw;cv.height=ch;cv.getContext('2d').drawImage(bitmap,0,0,cw,ch);
+              try{const ib=await createImageBitmap(cv);cv.width=1;cv.height=1;bitmap=ib}catch(_){bitmap=cv}
+            }catch(_){}
+          }else if(Math.max(bw,bh)>matCap){
             const s=matCap/Math.max(bw,bh),cw=Math.max(1,Math.round(bw*s)),ch=Math.max(1,Math.round(bh*s));
             const cv=document.createElement('canvas');cv.width=cw;cv.height=ch;cv.getContext('2d').drawImage(bitmap,0,0,cw,ch);
             bitmap=cv;

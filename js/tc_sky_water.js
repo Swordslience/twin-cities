@@ -335,7 +335,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
   // A single horizontal surface spans the moat and both rivers under the cut-out ground.
   const normals = new THREE.TextureLoader().load('assets/textures/waternormals.jpg');
   normals.wrapS = normals.wrapT = THREE.RepeatWrapping;
-  const size = TC.hdLite ? 512 : (tier === 'ultra' || TC.rich ? 1024 : (tier === 'fast' || TC.mobile ? 320 : 512));
+  const size = TC.mobile ? (TC.texCap && TC.texCap <= 512 ? 256 : 320) : (TC.hdLite ? 512 : (tier === 'ultra' || TC.rich ? 1024 : (tier === 'fast' ? 320 : 512)));
   const waterGeometry = new THREE.PlaneGeometry(900, 1680);
   const canal = new Water(waterGeometry, {
     textureWidth: size, textureHeight: size, waterNormals: normals,
@@ -521,7 +521,7 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
 
   // Per-city warm torch/lantern accent lights
   const accentLights = [];
-  if (tier !== 'fast' && (tier !== 'baked'||TC.rich)) {
+  if (tier !== 'fast' && (tier !== 'baked'||TC.rich) && !TC.mobile) {
     const rmPts = [
       [  1.0, -3.6, 74.0, 0xff842a, 36.0, 26.0],
       [  1.0, -3.6, 58.0, 0xff7820, 26.0, 24.0],

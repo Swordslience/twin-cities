@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id),q=new URLSearchParams(location.search),city=document.body.dataset.chapter,bj=city==='beijing';
 const mobile=window.TCIsMobile?window.TCIsMobile():/iPhone|iPod|iPad|Android/i.test(navigator.userAgent)||((navigator.maxTouchPoints||0)>1&&/Macintosh/i.test(navigator.userAgent));
 // R29.2: 站内只保留 最高画质 / 贴图模式（高清版） / 贴图模式 / 轻量模式 四档；均衡档暂时下线。
-const hdAvailable=bj&&!mobile&&!!TC_INDEX.uploads['beijing-baked-hd'];
+const hdAvailable=bj&&!!TC_INDEX.uploads['beijing-baked-hd'];
 const editionKey=t=>city+'-'+t;
 const known=['fast','ultra','baked',...(hdAvailable?['baked-hd']:[])].filter(t=>TC_INDEX.uploads[city+'-'+t]),fixed=known.length===1;
 const root=new URL('../',location.href).href;
@@ -61,7 +61,7 @@ const discreteGpu=/NVIDIA.*(?:GeForce\s+(?:GTX|RTX)|RTX|Quadro)|AMD.*Radeon\s+(?
 const lowGpu=!discreteGpu||/Intel.*(?:HD|UHD|Iris)|Microsoft Basic (?:Render|Display)|SwiftShader|llvmpipe|GMA|Express Chipset/i.test(gpuName);
 const forceFull=q.get('hd')==='full';
 const hdLite=isHd&&!forceFull&&(q.get('hd')==='lite'||q.get('hd')==='lite512'||mobile||lowGpu||(!/NVIDIA|AMD|Radeon|GeForce/i.test(gpuName)&&navigator.hardwareConcurrency<=2));
-const texCap=mobile?1024:(hdLite?(q.get('hd')==='lite512'||q.get('tex')==='512'?512:1024):0);
+const texCap=mobile?(q.get('hd')==='lite512'||q.get('tex')==='512'?512:1024):(hdLite?(q.get('hd')==='lite512'||q.get('tex')==='512'?512:1024):0);
 const fallback=()=>{const url=new URL('../atlas/index.html',location.href);url.searchParams.set('city',city);if(q.get('shot'))url.searchParams.set('shot',q.get('shot'));if(known.includes(selected))url.searchParams.set('quality',selected);if(!can)url.searchParams.set('fallback','1');TCGuard.redirecting=true;location.replace(url)};
 if(!can||q.get('view')==='atlas'){fallback();return}
 const poster=(bj?/^(fc|sq)_[a-z_]+$/:/^rm_[a-z_]+$/).test(q.get('shot')||'')?q.get('shot'):bj?'fc_joint':'rm_panorama';
@@ -98,8 +98,8 @@ function choose(offlineEmpty){
  `;
  const wrap=document.createElement('div');wrap.className='tc-choose';wrap.append(style);
  const label=bj?'北京篇 · 紫禁城中轴':'古罗马篇 · 永恒之城';
- const order=(bj?(mobile?['baked','fast','ultra']:['ultra','baked-hd','baked','fast']):['ultra','fast']).filter(t=>known.includes(t));
- const lead=offlineEmpty?'当前离线，本机还没有缓存任何画质。可以联网后刷新重新进入，或者现在先去「课前缓存」把需要的档位下载下来。':offline?'当前离线：只有标着「已缓存」的档位可以离线打开；未缓存的档位需要先联网或做课前缓存。':(mobile&&bj?'手机端推荐先选「贴图模式」（画面细腻、约 142 MB）或「轻量模式」（约 21 MB、打开最快最稳）。单指拖动旋转、两指捏合缩放；「最高画质」在手机上容易因内存不足闪退。':`${known.length} 档进入后随时能在场景右上角切换。独显电脑需要更多细节可选「贴图模式（高清版）」；手机、核显和老旧电脑优先选「贴图模式」；想离线上课的话，可以先到首页做一次「课前缓存」。`);
+ const order=(bj?(mobile?['baked','baked-hd','fast','ultra']:['ultra','baked-hd','baked','fast']):['ultra','fast']).filter(t=>known.includes(t));
+ const lead=offlineEmpty?'当前离线，本机还没有缓存任何画质。可以联网后刷新重新进入，或者现在先去「课前缓存」把需要的档位下载下来。':offline?'当前离线：只有标着「已缓存」的档位可以离线打开；未缓存的档位需要先联网或做课前缓存。':(mobile&&bj?'手机推荐先选「贴图模式」（约 142 MB）或「轻量模式」（约 21 MB、最快最稳）；iPhone 11 以上或较新安卓可试「贴图模式（高清版）」（自动启用低显存兼容渲染，若内存不足会自动降贴图或退回普通贴图，不会反复闪退）。「最高画质」在手机上容易内存不足，慎选。':`${known.length} 档进入后随时能在场景右上角切换。独显电脑需要更多细节可选「贴图模式（高清版）」；手机、核显和老旧电脑优先选「贴图模式」；想离线上课的话，可以先到首页做一次「课前缓存」。`);
  const intro=document.createElement('div');
  intro.innerHTML=`<div class="tc-kicker">双城纪 · ${label}</div><h2>先选一档画质再进入</h2><p class="tc-lead">${lead}</p>`;
  const grid=document.createElement('div');grid.className='tc-grid';
@@ -108,9 +108,10 @@ function choose(offlineEmpty){
   const mb=tierMB(t),cached=have.has(t);
   const mainCard=(mobile&&bj)?t==='baked':t==='ultra';
   const b=document.createElement('button');b.type='button';b.className='tc-card'+(mainCard?' tc-main':t==='baked-hd'||t==='baked'?' tc-baked-main':'');b.dataset.tier=t;
-  const badge=(mobile&&t==='ultra')?'桌面顶配 · 手机慎选':(mobile&&t==='baked')?'手机主推 · 画质细腻':t==='ultra'?'桌面顶配 · 高精度模型':t==='baked-hd'?'电脑 · 原尺寸浮雕':t==='baked'?'低配高清 · 主推':'最轻最快';
-  const tagText=(mobile&&t==='ultra')?'手机慎选 · 内存小易闪退':info.tag;
-  b.innerHTML=`<span class="tc-badge">${info.icon} ${badge}</span><h3>${info.name}</h3><span class="tc-tag">${tagText}</span><p>${info.desc}</p><span class="tc-meta"><span>三维资源分片约 ${mb} MB${cached?' · <b>已缓存</b>':''}</span><span class="tc-go">选这一档 →</span></span>`;
+  const badge=(mobile&&t==='ultra')?'桌面顶配 · 手机慎选':(mobile&&t==='baked')?'手机主推 · 画质细腻':(mobile&&t==='baked-hd')?'进阶画质 · 自动省显存':t==='ultra'?'桌面顶配 · 高精度模型':t==='baked-hd'?'电脑 · 原尺寸浮雕':t==='baked'?'低配高清 · 主推':'最轻最快';
+  const tagText=(mobile&&t==='ultra')?'手机慎选 · 内存小易闪退':(mobile&&t==='baked-hd')?'高清进阶 · 新机/新浏览器更佳':info.tag;
+  const descText=(mobile&&t==='baked-hd')?'保留琉璃瓦釉光、金箔斗拱与铜锈肌理质感，近景特写模型细节更丰富；手机自动启用低显存兼容渲染并精确限制贴图尺寸。':info.desc;
+  b.innerHTML=`<span class="tc-badge">${info.icon} ${badge}</span><h3>${info.name}</h3><span class="tc-tag">${tagText}</span><p>${descText}</p><span class="tc-meta"><span>三维资源分片约 ${mb} MB${cached?' · <b>已缓存</b>':''}</span><span class="tc-go">选这一档 →</span></span>`;
   b.onclick=()=>{
    if(mobile&&t==='ultra'&&!b.dataset.confirm){b.dataset.confirm='1';const go=b.querySelector('.tc-go');if(go)go.textContent='再点一次确认（手机易闪退）';b.style.borderColor='#e08a5a';setTimeout(()=>{delete b.dataset.confirm;b.style.borderColor='';if(go)go.textContent='选这一档 →'},6000);return}
    const u=new URL(location.href);u.searchParams.set('quality',t);location.replace(u)
@@ -118,9 +119,9 @@ function choose(offlineEmpty){
   grid.append(b);
  }
  const foot=document.createElement('div');foot.className='tc-foot';
- const cacheTier=bj?(known.includes('baked-hd')?'baked-hd':'baked'):'ultra';
+ const cacheTier=bj?(mobile?'baked':(known.includes('baked-hd')?'baked-hd':'baked')):'ultra';
  foot.innerHTML=`<a class="tc-cache" href="../index.html?cache=1&city=${city}&tier=${cacheTier}">↓ 先去课前缓存</a><a href="../atlas/index.html?city=${city}&shot=${poster}">🖼 先看图览</a><a href="../index.html">← 返回目录</a>`;
- const note=document.createElement('p');note.className='tc-note';note.textContent='课前缓存＝把整档模型和贴图提前存到本机，上课时不用等。站内保留四档：最高画质、贴图模式（高清版）、贴图模式、轻量模式。电脑和核显笔记本优先选「贴图模式（高清版）」或「最高画质」；手机、核显和老旧电脑优先选「贴图模式」；轻量模式仅作最低配兜底。';
+ const note=document.createElement('p');note.className='tc-note';note.textContent='课前缓存＝把整档模型和贴图提前存到本机，上课时不用等。站内保留四档：最高画质、贴图模式（高清版）、贴图模式、轻量模式。电脑和核显笔记本优先选「贴图模式（高清版）」或「最高画质」；手机默认推荐「贴图模式」（新机可试「贴图模式（高清版）」自动兼容），老旧电脑优先选「贴图模式」；轻量模式仅作最低配兜底。';
  wrap.append(intro,grid,foot,note);
  overlay.replaceChildren(wrap);
 }
@@ -131,6 +132,23 @@ if(!fixed&&!known.includes(selected)){
 if(!fixed&&!navigator.onLine&&location.protocol!=='file:'){
  await Promise.race([checked,new Promise(done=>setTimeout(done,1800))]);
  if(!stored.includes(selected)){choose(!stored.length);return}
+}
+// iOS Safari 因内存峰值直接终止标签页（jetsam）时不会触发 JS 异常，只会静默重开原 URL；
+// 用带时间戳的 sessionStorage 识别「首帧前被杀」，按 1024 → 512 → 普通 baked 逐级自动退让，杜绝死循环重载。
+if(mobile&&isHd&&selected==='baked-hd'&&q.get('hd')!=='full'&&location.protocol!=='file:'){
+ try{
+  const gk='tc_hd_guard_v1',prev=JSON.parse(sessionStorage.getItem(gk)||'null');
+  const recent=prev&&typeof prev.t==='number'&&(Date.now()-prev.t<180000),step=recent?String(prev.s||'0'):'0';
+  const u=new URL(location.href);
+  if(q.get('hd')==='lite512'||q.get('tex')==='512'){
+   // step='512' 表示 512 阶段已开跑但未出首帧即被系统杀掉；step='nav512' 只是 1024 页刚跳过来、本次 512 还没运行。
+   if(step==='512'){u.searchParams.set('quality','baked');u.searchParams.set('auto','mem');u.searchParams.delete('hd');u.searchParams.delete('tex');sessionStorage.removeItem(gk);location.replace(u);return}
+   sessionStorage.setItem(gk,JSON.stringify({s:'512',t:Date.now()}));
+  }else{
+   if(step==='1'){u.searchParams.set('hd','lite512');u.searchParams.set('tex','512');sessionStorage.setItem(gk,JSON.stringify({s:'nav512',t:Date.now()}));location.replace(u);return}
+   sessionStorage.setItem(gk,JSON.stringify({s:'1',t:Date.now()}));
+  }
+ }catch(_){}
 }
 // A tier without gzip can start on browsers that have WebGL 2 but no decompressor.
 const codecOf=g=>g&&(g.codec||(g.gzip?'gzip':'raw'));
@@ -255,7 +273,7 @@ function receive(id,i,b64){const dest=parts.get(id);if(!dest)return;
  if(Uint8Array.fromBase64)dest[i]=Uint8Array.fromBase64(b64);
  else{const s=atob(b64),b=new Uint8Array(s.length);for(let j=0;j<s.length;j++)b[j]=s.charCodeAt(j);dest[i]=b}
 }
-const firstFrame=()=>{try{sessionStorage.removeItem('tc_ctx_retry')}catch(_){}TCGuard.firstFrame()},fail=e=>{dead=true;TCGuard.fail(e)};
+const firstFrame=()=>{try{sessionStorage.removeItem('tc_ctx_retry');sessionStorage.removeItem('tc_hd_guard_v1')}catch(_){}TCGuard.firstFrame()},fail=e=>{dead=true;TCGuard.fail(e)};
 const audioPack=mobile&&quality!=='ultra'&&files.start.find(g=>g.items[0]?.[0].startsWith('assets/audio/'));
 let voice;
 function enableAudio(){
@@ -273,6 +291,7 @@ async function complete(){
 }
 window.TC={rich:isHd,isHd,hdLite,texCap,lowGpu,discreteGpu,gpu:gpuName,complete,mobile,enableAudio,firstFrame,city,bj,quality,tier:selected,weak,fixed,choices,files,receive,toURL,register,fail,fallback,
  read:(path,near=false)=>{const id=(near?files.near:files.base)[key(path)];if(!id)throw Error('缺少模型 '+path);used.add(id);return reserve.has(id)?Promise.resolve(reserve.get(id)):get(id)},
+ releaseAssetBlobs:paths=>{if(!mobile)return 0;let n=0;for(const p of paths||[]){const k=key(p),u=blobs.get(k);if(!u)continue;try{URL.revokeObjectURL(u)}catch(_){}blobs.delete(k);n++}return n},
  status:()=>({bytes:received,pending:pending.size})};
 $('cinema-canvas').addEventListener('webglcontextlost',e=>{
  e.preventDefault();if(window.TC.closing)return;
