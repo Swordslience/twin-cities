@@ -147,7 +147,9 @@ export function createSquare(parent, bank, gltfLoader, renderer) {
   })));
 
   // Load additions only with the modern district. Preserve every socket transform.
-  const details = gltfLoader ? ['stoneguardian', ...['nw','ne','sw','se'].map(k=>'memorial-'+k)] : [];
+  // R30.2.3: hdLite（低显存兼容）跳过 5 个中型广场陈设 GLB（约 160MB，含 4 座纪念堂浮雕），
+  // 保留主体广场模型；显著降低老核显/8GB 机器在首帧前的 WASM/内存峰值。
+  const details = gltfLoader && !TC.hdLite ? ['stoneguardian', ...['nw','ne','sw','se'].map(k=>'memorial-'+k)] : [];
   // Keep the same finite HDR guarantee as the stone, including tangent seams.
   function guardStone(m){
     m.onBeforeCompile=s=>{

@@ -22,7 +22,7 @@ function showVersion(){
  const el=$('ver');if(!el)return;
  const isRome=$('city').value==='rome';
  const hw=file?'本机直开版':isRome?'桌面端 / 手机：古罗马篇可选「最高画质」或「轻量模式」':(window.TCPhone?'手机 / 触控设备：默认标准贴图':'电脑 / 核显笔记本：'+(window.TCDesktopBaked?'默认贴图模式（高清版），也可在选档页切换':'可在选档页选「贴图模式（高清版）」'));
- el.textContent='版本 R30.2.2　·　资源清单 '+BOOK.id.slice(0,8)+'　·　'+hw;
+ el.textContent='版本 R31.0　·　资源清单 '+BOOK.id.slice(0,8)+'　·　'+hw;
 }
 syncTier();showVersion();
 // Entry pages no longer carry a quality preset: every chapter asks the visitor to pick a tier on arrival.
@@ -94,10 +94,13 @@ if(enabled)navigator.serviceWorker.addEventListener('controllerchange',async()=>
  $('open').hidden=true;$('save').hidden=true
 });
 async function existing(){
+ if(!(await caches.has(local)))return new Set();
  const cc=await caches.open(local);return new Set((await cc.keys()).map(r=>r.url))
 }
 async function update(){
- if(!enabled)return;if(!await matches()){readySet.clear();link();return}const hits=await existing(),c=await caches.open(ledger);readySet.clear();
+ if(!enabled)return;if(!await matches()){readySet.clear();link();return}const hits=await existing();
+ if(!(await caches.has(ledger))){readySet.clear();link();return}
+ const c=await caches.open(ledger);readySet.clear();
  // R29.2: 均衡档暂时下线，顺手移除旧版本留下的均衡档缓存账本，避免被误认为仍在站内提供。
  for(const old of ['beijing-balanced','rome-balanced'])await c.delete(idx(old));
  for(const [id,obj] of Object.entries(BOOK.editions))if(await c.match(idx(id))&&[...Object.values(obj).flat(),'book.js'].every(p=>hits.has(key(p))))readySet.add(id);
@@ -201,8 +204,9 @@ async function download(p,c,signal,onBytes){
   }
   const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buf)),b=>b.toString(16).padStart(2,'0')).join('');
   if(p==='book.js'?new TextDecoder().decode(buf)!=='self.BOOK='+JSON.stringify(BOOK)+';':digest!==hash(p))throw Error('文件校验失败 '+p);
-  const type=p.endsWith('.js')?'text/javascript':p.endsWith('.css')?'text/css':p.endsWith('.webp')?'image/webp':'text/html';
-  await c.put(key(p),new Response(buf,{headers:{'Content-Type':type+'; charset=utf-8'}}));return
+  const type=p.endsWith('.html')||p.endsWith('.htm')?'text/html':p.endsWith('.js')?'text/javascript':p.endsWith('.mjs')?'text/javascript':p.endsWith('.css')?'text/css':p.endsWith('.webp')?'image/webp':p.endsWith('.png')?'image/png':p.endsWith('.jpg')||p.endsWith('.jpeg')?'image/jpeg':p.endsWith('.json')?'application/json':p.endsWith('.wasm')?'application/wasm':p.endsWith('.bin')?'application/octet-stream':'application/octet-stream';
+  const charset=/^(text\/|application\/json)/.test(type)?'; charset=utf-8':'';
+  await c.put(key(p),new Response(buf,{headers:{'Content-Type':type+charset}}));return
  }catch(e){onBytes&&onBytes(0);if(signal.aborted)throw Error('已停止');if(e.name==='QuotaExceededError')throw Error('本机空间不足（C 盘可能已满）');if(n>=7)throw Error(/^(文件校验失败|下载失败)/.test(e.message||'')?e.message:'网络中断或超时 · '+p);await new Promise(r=>setTimeout(r,Math.min(800*(n+1),5000)))}
  finally{clearTimeout(stall);signal.removeEventListener('abort',abort)}
  }

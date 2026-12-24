@@ -4,12 +4,15 @@ import { createPalaceCraft, openCraftView } from './tc_palace_craft.js';
 import { createWillows } from './tc_willows.js';
 // Each city uses its own local coordinates. Comparison fits both extents in the viewport.
 import { OutputPass } from '../vendor/three/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from '../vendor/three/jsm/postprocessing/ShaderPass.js';
+import { FXAAShader } from '../vendor/three/jsm/shaders/FXAAShader.js';
 import { GTAOPass } from '../vendor/three/jsm/postprocessing/GTAOPass.js';
 import { createHorizon } from './tc_horizon.js';
 import { mountHardware } from './tc_gate_details.js';
 import { installGallery } from './tc_gallery.js';
 import { createSquare } from './tc_square.js';
 import { createFineAssets } from './tc_fine_assets.js';
+import { applyVisualPatches, scheduleVisualPatches } from './tc_patches.js';
 import * as THREE from '../vendor/three/build/three.module.js';
 import { OrbitControls } from '../vendor/three/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from '../vendor/three/jsm/loaders/GLTFLoader.js';
@@ -47,7 +50,7 @@ const IS_BALANCED_DESKTOP = IS_BALANCED && !TC.mobile;
 const canvas = document.getElementById('cinema-canvas');
 const renderer = new THREE.WebGLRenderer({
   canvas,
-  antialias: !IS_FAST&&!TC.mobile,
+  antialias: !IS_FAST&&!TC.mobile&&!TC.hdLite,
   powerPreference: IS_FAST ? 'low-power' : 'high-performance',
 });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -65,11 +68,12 @@ controls.maxPolarAngle = Math.PI * 0.498;
 controls.minDistance = 1.6;
 controls.maxDistance = 3250;
 
-let composer, occlusion;
+let composer, occlusion, __fxaaPass = null;
 const __dbgPost = new URLSearchParams(location.search);
 // 桌面端（含均衡档）保留完整后处理链；手机端不走离屏浮点多重采样 + Bloom，
 // 这也是 R21 手机端的渲染路径，可避免 iOS Safari 因显存/离屏渲染崩溃重载。
-if (!TC.mobile && !__dbgPost.has('nopost') && renderer.extensions.has("EXT_color_buffer_float")) {
+// R31 hdLite 低显存兼容档同样直出：省去 MSAA 浮点缓冲与 Bloom 链，避免 4.5GB 上限下切场上下文丢失。
+if (!TC.mobile && !TC.hdLite && !__dbgPost.has('nopost') && renderer.extensions.has("EXT_color_buffer_float")) {
   const high = QUALITY_TIER === 'ultra';
   const target = new THREE.WebGLRenderTarget(1, 1, {
     type: renderer.extensions.has('EXT_color_buffer_float') ? THREE.HalfFloatType : THREE.UnsignedByteType,
@@ -101,9 +105,14 @@ if (!TC.mobile && !__dbgPost.has('nopost') && renderer.extensions.has("EXT_color
     composer.addPass(bloom);
   }
   const output=new OutputPass();
+  const fxaaOn = HIGH || (IS_BAKED && TC.rich);
   // OutputPass is last and writes to screen. With no swapping filter, never allocate a second MSAA target.
-  if(BJ&&IS_BAKED&&composer.passes.every(p=>!p.needsSwap))output.needsSwap=false;
+  // 若后面还要接 FXAA，OutputPass 必须正常交换缓冲，否则 FXAA 会读到未做色调映射/编码的线性缓冲，整屏发暗。
+  if(BJ&&IS_BAKED&&!fxaaOn&&composer.passes.every(p=>!p.needsSwap))output.needsSwap=false;
   composer.addPass(output);
+  // [2026-12-23 抗闪补丁] FXAA：仅最高画质(ultra)与贴图高清版(baked + rich)在 OutputPass 之后追加；
+  // 手机 / hdLite / fast / 普通 baked 不启用。实测台阶闪烁指标 m2 −23%，8 机位拖动帧率约 −3%，包体 +7 KB。
+  if (fxaaOn) { __fxaaPass = new ShaderPass(FXAAShader); composer.addPass(__fxaaPass); }
 }
 
 let mobileMotion=false;
@@ -126,6 +135,7 @@ function applyViewportScale() {
   if (composer) {
     composer.setPixelRatio(Math.min(dpr, 1.35));
     composer.setSize(w, h);
+    if (__fxaaPass) __fxaaPass.material.uniforms.resolution.value.set(1 / (w * composer._pixelRatio), 1 / (h * composer._pixelRatio));
   }
 }
 applyViewportScale();
@@ -586,6 +596,7 @@ function mergeStaticRoot(root, bank) {
   return { mergedCount, removed };
 }
 
+
 let loadedCount = 0;
 let modelLoadFailed = false;
 const palaceRoots = [];
@@ -612,7 +623,7 @@ MODEL_SPECS.forEach((spec) => {
        distanceLimit(o,s.center.z,HIGH?126:IS_FAST?48:IS_BAKED?64:72,s.center.y,s.center.x,s.radius);
      }); }
         // Keep both original meshes until their replacement is ready. Tianyi is part of the garden.
-        if(spec.file==='fc_inner_jingshan.glb'){
+        if(spec.file==='fc_inner_jingshan.glb'&&!TC.hdLite){
           const pair=['E','W'].map(side=>root.getObjectByName('Tianyi_Xiezhi_'+side));
           if(pair.every(Boolean)) gltfLoader.load('assets/fine/xiezhi-medium.glb', gl=>{
             pair.forEach((old,i)=>{
@@ -634,6 +645,7 @@ MODEL_SPECS.forEach((spec) => {
       }
       if ((IS_BAKED || IS_BALANCED_DESKTOP || (HIGH&&!TC.mobile)) && spec.group === bjGroup && ['fc_walls_wumen.glb', 'fc_outer_court.glb', 'fc_inner_jingshan.glb', 'fc_south_zuzhe.glb'].includes(spec.file)) mergeStaticRoot(root, matBank);
       spec.group.add(root);
+      if (TC.hdLite && spec.group === bjGroup && liteLayerState.palace && !litePalaceVisible(spec.file, liteLayerState.palace)) root.visible = false;
       if (spec.group === bjGroup) palaceRoots.push(root);
       if(spec.file==="fc_base_moat.glb" && squareContext?.visible) squareContext.userData.setAprons(true);
       loadedCount++;
@@ -841,6 +853,8 @@ MODEL_SPECS.forEach((spec) => {
             }
           }
           if(loadStatusEl)loadStatusEl.textContent='模型已就绪，正在绘制首帧…';if(loadBarEl)loadBarEl.style.width='100%';
+          // R31 视觉补丁：下槛暗壳共面闪黑、御花园铜鼎纯黑，必须在首帧之前完成
+          try{scheduleVisualPatches(scene);}catch(err){console.warn('视觉补丁未生效',err)}
           ready=true;wake(900);
           // Reserve the not-yet-opened study objects only AFTER the first frame is on screen,
           // so the first screen never waits for the rest of the edition (phones skip it in boot.js).
@@ -1129,6 +1143,38 @@ function goChapter(mode,shot){
  if(mode==='compare'){if(shot)url.searchParams.set('shot',shot)}else url.searchParams.set('quality',QUALITY_TIER);
  location.assign(url)
 }
+// R31 hdLite：只让当前镜头实际需要的建筑群占用 GPU 顶点缓冲。
+// modern 机位需要广场与天安门外立面；其中 fc_joint/fc_square 还需整座宫城，
+// 其余天安门近景只需南轴（天安门城楼、太庙、社稷坛）与两侧可见树群。（fc_walls_wumen 含端门等后方建筑）
+// 仅释放 GPU 缓冲，CPU 数据与材质原样保留，返回时由 Three 自动重新上传，不改变画面。
+const LITE_SOUTH_PALACE = /^fc_(south_zuzhe|trees)\.glb$/;
+const LITE_HEAVY_PALACE = /^fc_(walls_wumen|outer_court|inner_jingshan|south_zuzhe|trees)\.glb$/;
+const liteLayerState = { square: null, palace: null };
+function litePalaceVisible(file, mode) {
+  if (!LITE_HEAVY_PALACE.test(file)) return true;
+  if (mode === 'all') return true;
+  if (mode === 'south') return LITE_SOUTH_PALACE.test(file);
+  return false;
+}
+function liteLayer(which, on) {
+  if (!TC.hdLite || !BJ || liteLayerState[which] === on) return;
+  liteLayerState[which] = on;
+  if (which === 'square') {
+    if (!squareContext) return;
+    squareContext.visible = on;
+    if (!on) squareContext.traverse(o => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
+    stats29.liteEvict = { ...(stats29.liteEvict || {}), squareOff: TC.hdLite, last: which + ':' + on };
+    return;
+  }
+  for (const c of bjGroup.children) {
+    const f = c.userData?.__file;
+    if (!f || !LITE_HEAVY_PALACE.test(f)) continue;
+    const vis = litePalaceVisible(f, on);
+    c.visible = vis;
+    if (!vis) c.traverse(o => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
+  }
+  stats29.liteEvict = { ...(stats29.liteEvict || {}), palaceMode: on, last: which + ':' + on };
+}
 function selectShot(shotId, triggerVoice = true, instantCam = false) {
   wake(1200);
   if(!BJ && shotId.startsWith('rm_') && shotId!==play && String(romanSet(play))!==String(romanSet(shotId))){goChapter('rome',shotId);return}
@@ -1145,10 +1191,13 @@ function selectShot(shotId, triggerVoice = true, instantCam = false) {
   if (BJ && !squareContext) {
     squareContext=createSquare(bjGroup,matBank,gltfLoader,renderer);
   }
+  const liteSqNeed = !!s.modern;
+  const litePalaceMode = s.id.startsWith('sq_') ? 'none' : ((s.id==='fc_joint'||s.id==='fc_square'||!s.modern) ? 'all' : 'south');
   if (squareContext) {
-    squareContext.visible=true;
+    squareContext.visible = TC.hdLite ? liteSqNeed : true;
     squareContext.userData.apronCount=squareContext.userData.setAprons(true);
   }
+  if (TC.hdLite && BJ) { if (s.modern) fineAssets.trimNonFar?.(); liteLayer('square', liteSqNeed); liteLayer('palace', litePalaceMode); }
   document.body.classList.toggle('modern-context',!!s.modern);
   const caption=document.querySelector('.square-caption');
   const isSqShot = s.id==='fc_joint'||s.id === 'fc_square' || s.id.startsWith('sq_');
@@ -1497,6 +1546,7 @@ if (TC.mobile||opening.id==='fc_joint'||opening.id==='rm_panorama'||opening.id =
 updateAudioBtn();
 
 window.__TWIN_CITIES__ = {
+  __scene: scene, __camera: camera, __THREE: THREE, __renderer: renderer, __controls: controls,
   fineStatus: fineAssets.status,
   warmFine: () => {
     if (!renderer) return;
@@ -1609,6 +1659,32 @@ window.__TWIN_CITIES__ = {
       top: rows.slice(0, top), topSources: sources.sort((a, b) => b.mips - a.mips).slice(0, top).map(x => ({ ...x, baseMB: +(x.base / 1048576).toFixed(2), mipsMB: +(x.mips / 1048576).toFixed(2) }))
     };
   },
+  geoInventory: (top = 30) => {
+    const seen = new Set(), rows = [], byRoot = {};
+    let totalBytes = 0;
+    scene.updateMatrixWorld();
+    scene.traverse(o => {
+      if (!o.isMesh && !o.isPoints && !o.isLine) return;
+      const g = o.geometry; if (!g || seen.has(g.uuid)) return;
+      seen.add(g.uuid);
+      let bytes = 0, verts = 0, tris = 0;
+      for (const a of Object.values(g.attributes || {})) {
+        const arr = a.array || a.data?.array || a.data;
+        if (arr?.byteLength) bytes += arr.byteLength;
+        if (a.itemSize === 3 && a.count) verts = Math.max(verts, a.count);
+      }
+      if (g.index?.array?.byteLength) bytes += g.index.array.byteLength;
+      if (g.index?.count) tris = g.index.count / 3;
+      let root = o; while (root.parent && root.parent !== bjGroup && root.parent !== rmGroup && root.parent !== scene && root.parent !== squareContext) root = root.parent;
+      const rootKey = root === squareContext ? 'squareContext' : (root.userData?.__file || root.name || '?');
+      const rec = byRoot[rootKey] || (byRoot[rootKey] = { root: rootKey, geos: 0, cpuMB: 0, verts: 0, tris: 0 });
+      rec.geos++; rec.cpuMB += bytes / 1048576; rec.verts += verts; rec.tris += tris;
+      totalBytes += bytes;
+      rows.push({ name: o.name || '', root: rootKey, cpuMB: +(bytes / 1048576).toFixed(2), verts: Math.round(verts), tris: Math.round(tris), attrs: Object.keys(g.attributes || {}).join(','), indexed: !!g.index });
+    });
+    rows.sort((a, b) => b.cpuMB - a.cpuMB);
+    return { geometries: seen.size, cpuMB: +(totalBytes / 1048576).toFixed(2), byRoot: Object.values(byRoot).map(r => ({ ...r, cpuMB: +r.cpuMB.toFixed(2) })).sort((a, b) => b.cpuMB - a.cpuMB), top: rows.slice(0, top) };
+  },
   hier: (minTris = 50000) => {
     scene.updateMatrixWorld(true);
     const stat = (o) => { let m = 0, tris = 0; const b = new THREE.Box3();
@@ -1644,7 +1720,17 @@ function adapt(delta,now){
  if(rate<(TC.mobile?26:22) && scale>.68){scale=Math.max(.64,scale*.79);applyViewportScale();droppedAt=now}
  // Never change tiers on its own: the chosen tier is the floor for render resolution only.
 }
-controls.addEventListener('start',()=>{interactive=true;userMoved=true;wake()});
+controls.addEventListener('start',()=>{
+  interactive=true;
+  // Shot-specific visibility is valid only until the user moves the camera.
+  if (!userMoved && TC.hdLite && BJ && ready) {
+    liteLayer('palace','all');
+    liteLayer('square',true);
+    TC.markShadowDirty?.();
+  }
+  userMoved=true;
+  wake();
+});
 controls.addEventListener('change',()=>{wake(350);settle=performance.now()+114});
 controls.addEventListener('end',()=>{interactive=false;wake(640)});
 for(const type of ['pointerdown','keydown','wheel','click','visibilitychange'])document.addEventListener(type,()=>wake(820),{passive:true});
@@ -1657,7 +1743,7 @@ stage.inspect=()=>({ready,city:currentMode,shot:currentShotId,cam:camera.positio
    mode:currentMood,drawn:painted,motion:TC.motion,scale,simultaneous:BJ&&!!squareContext?.visible&&bjGroup.visible,
    roots:scene.children.filter(n=>n===bjGroup||n===rmGroup).map(n=>n.name),
    width:canvas.width,height:canvas.height,pixelRatio:renderer.getPixelRatio(),aa:renderer.getContext().getContextAttributes()?.antialias,shadow:renderer.shadowMap.enabled,programs:renderer.info.programs?.length||0,render:{...renderer.info.render},mem:{...renderer.info.memory},gl:renderer.getContext().getError(),mobile:!!TC.mobile,asleep,
-   stream:stream.status(),network:TC.status(),models:MODEL_SPECS.map(m=>m.file),
+   stream:stream.status(),fine:fineAssets.status?.(),palace:palaceCraft.status?.(),network:TC.status(),models:MODEL_SPECS.map(m=>m.file),
    sockets:BJ&&squareContext?Object.fromEntries(Object.entries(squareContext.userData.sockets).map(([n,v])=>[n,v.getWorldPosition(new THREE.Vector3()).toArray()])):{}
 });
 stage.list=SHOTS.filter(s=>s.mode===TC.city).map(s=>({id:s.id,label:s.label,title:s.title}));

@@ -187,7 +187,7 @@ export function createFineAssets(group, loader, quality) {
         batch.material = detail;
         if (reflected) reflected.material = detail;
       }
-      meshes.set(key,{batch,reflected,mat,detail});
+      meshes.set(key,{batch,reflected,mat,detail,id,level,lastUsed:nearTime.getElapsedTime()});
       root.add(batch);
       dirty = true;
       TC.wake?.(640);if(!silent)TC.markShadowDirty?.();
@@ -198,6 +198,49 @@ export function createFineAssets(group, loader, quality) {
     }).finally(() => pending.delete(key));
     pending.set(key,work);
     return work;
+  }
+  // 低显存兼容档的按需陈设 LOD：离开机位后，未被当前视角使用的近景等级会在宽限期后释放；
+  // 每种陈设的首个常驻等级、以及受保护的 tree/trunk 始终保持加载，回来时按需重载，画质不变。
+  // 这里只释放该 GLB 独占的几何/材质/贴图，不触碰全场景共享的树、水面、光照或阴影资源。
+  function disposeLevel(key){
+    const pair=meshes.get(key);if(!pair)return;
+    const geos=new Set(),mats=new Set(),texs=new Set();
+    for(const mesh of pair.reflected?[pair.batch,pair.reflected]:[pair.batch]){
+      if(!mesh)continue;
+      mesh.removeFromParent();
+      if(mesh.geometry)geos.add(mesh.geometry);
+      if(mesh.material)mats.add(mesh.material);
+      if(typeof mesh.dispose==='function')mesh.dispose();
+    }
+    for(const mat of [pair.mat,pair.detail]){
+      if(!mat)continue;
+      mats.add(mat);
+      for(const k of ['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap','alphaMap','bumpMap','specularMap','lightMap']){
+        const t=mat[k];if(t?.isTexture)texs.add(t);
+      }
+    }
+    geos.forEach(g=>g.dispose());mats.forEach(m=>m.dispose());texs.forEach(t=>t.dispose());
+    meshes.delete(key);dirty=true;
+    TC.markShadowDirty?.();TC.wake?.(640);
+  }
+  // The first resident LOD is not necessarily far. Chiwen and jialiang have only close.
+  // Preserve tree and trunk levels in both eviction paths.
+  function keepResident(pair){
+    return pair.level === 0 || pair.id === 'tree' || pair.id === 'trunk' ||
+      !TC.files.base['assets/fine/' + pair.id + '-far.glb'];
+  }
+  function sweepLevels(now,palaceDetail){
+    if(!TC.hdLite)return;
+    const loaded=new Map();
+    for(const [key,pair] of meshes)loaded.set(pair.id,(loaded.get(pair.id)||0)+1);
+    for(const [key,pair] of [...meshes]){
+      const used=(pair.batch.count>0)||(pair.reflected?.count>0);
+      if(used){pair.lastUsed=now;continue;}
+      if(keepResident(pair))continue;
+      if((loaded.get(pair.id)||0)<=1)continue;
+      // 空闲阈值按秒计（nearTime 为秒）；低内存档 450ms 内未再使用的近景批次及时释放，避免连续切景堆积。
+      if(now-(pair.lastUsed||now)>0.45)disposeLevel(key);
+    }
   }
   async function start() {
     const queue = Array.from(kinds.keys());
@@ -243,7 +286,10 @@ export function createFineAssets(group, loader, quality) {
       lastMode = mode;
     }
     const settle = !viewMoving && now-stationarySince > .14;
-    if (!dirty && !change && !(settle && pendingDetail)) return;
+    if (!dirty && !change && !(settle && pendingDetail)) {
+      if (TC.hdLite && settle) sweepLevels(now, palaceDetail);
+      return;
+    }
     dirty = false;
     pendingDetail = false;
     const requested = new Map();
@@ -269,11 +315,18 @@ export function createFineAssets(group, loader, quality) {
       for (const p of arr) {
         const px = screen * p.extent / Math.max(.1,p.distance);
         const cullPx=fast?4:TC.mobile?4:1.8,cullDist=fast||TC.mobile?160:520;
-        if(!p.onScreen || (px<cullPx&&p.distance>cullDist))continue;
+        // [2026-12-23 全域补丁] 最高画质 / 贴图模式（高清版）：陈设不再按像素大小或距离换档、也不再按 1.8 px 剔除；
+        // tree/trunk 只按固定距离取近景且不限名额。手机 / 轻量 / hdLite 低显存档保持原逻辑。
+        const lockLevel = !fast && !TC.mobile && !TC.hdLite && (quality === 'ultra' || TC.rich);
+        if(!p.onScreen || (!lockLevel && px<cullPx&&p.distance>cullDist))continue;
         let level = 0;
         const rich = quality === 'ultra' || quality === 'baked';
         if (p.onScreen && mode === 'beijing') {
-          if (id === 'tree') {
+          if (lockLevel) {
+            if (id === 'tree') level = p.distance < 39 ? 2 : 1;
+            else if (id === 'trunk') level = p.distance < 12 ? 2 : 1;
+            else level = 2;
+          } else if (id === 'tree') {
             if (rich && p.distance < 39 && closeTrees++ < 2) level = 2;
             else if (p.distance < (fast ? 58 : 138) && mediumTrees++ < 10) level = 1;
           } else if (id === 'trunk') {
@@ -314,9 +367,12 @@ export function createFineAssets(group, loader, quality) {
         finishRows(mesh);
       }
     }
+    sweepLevels(now, palaceDetail);
     if (requested.size) {
+      // 低显存兼容档逐件拉取陈设近景，避免同帧同时解析/上传多件 GLB 造成瞬时内存尖峰。
+      const maxPending = TC.hdLite ? 1 : (quality==='baked'?3:2);
       for (const {id,level} of [...requested.values()].sort((a,b)=>b.score-a.score)) {
-        if (!settle || pending.size >= (quality==='baked'?3:2)) { pendingDetail = true; break; }
+        if (!settle || pending.size >= maxPending) { pendingDetail = true; break; }
         fetchLevel(id,level);
       }
     }
@@ -349,8 +405,19 @@ export function createFineAssets(group, loader, quality) {
     return prefetchPromise;
   }
   function status() {
-    return {ready:started,pending:[...pending.keys()],failed:[...failed],waiting:pendingDetail,
+    return {ready:started,pending:[...pending.keys()],failed:[...failed],waiting:pendingDetail,loaded:[...meshes.keys()],
       active:Object.fromEntries([...meshes].map(([k,{batch,reflected}])=>[k,batch.count+(reflected?.count||0)]).filter(([,n])=>n))};
   }
-  return {register,start,update,status,prefetch};
+  // hdLite 切到现代广场/天安门机位或远景总览时，宫城近景陈设不在画面内：
+  // 立即回收所有近景/中景批次及其独占几何、材质、贴图，只留首级常驻 LOD；返回宫城近景时按需重载。
+  function trimNonFar(){
+    if(!TC.hdLite)return 0;
+    let n=0;
+    for(const [key,pair] of [...meshes]){
+      if(keepResident(pair))continue;
+      disposeLevel(key); n++;
+    }
+    return n;
+  }
+  return {register,start,update,status,prefetch,trimNonFar};
 }

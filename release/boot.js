@@ -24,8 +24,8 @@ const checked=checkEditions().catch(()=>{});window.addEventListener('offline',()
 
 // No automatic tier: a chapter without an explicit, valid quality always opens the three-way chooser.
 const TIERS={
- ultra:{icon:'🏔',name:'最高画质',tag:'电脑 · RTX 3060 以上',desc:'原始模型与高清贴图，走兽、彩画、砖缝都保留原样。体积大、首次载入久一些，建议先做课前缓存。'},
- 'baked-hd':{icon:'🖼',name:'贴图模式（高清版）',tag:'电脑 / 核显笔记本 · 原尺寸浮雕',desc:'保留宫城烘焙贴图，使用 4096 细节、高清近景、纪念堂雕塑和实时水面倒影；约 500 MB，核显笔记本也能运行，首次载入较慢。'},
+ ultra:{icon:'🏔',name:'最高画质',tag:'电脑 · RTX 3060 以上',desc:'高精度模型与高清贴图，保留走兽、彩画和砖缝细节。体积大、首次载入久一些，建议先做课前缓存。'},
+ 'baked-hd':{icon:'🖼',name:'贴图模式（高清版）',tag:'电脑 · 原尺寸浮雕',desc:'保留宫城烘焙贴图，使用高清近景、纪念堂雕塑和实时水面倒影。首次载入较慢，老核显建议先选普通贴图模式。'},
  baked:{icon:'🖼',name:'贴图模式',tag:'低配首选 · 手机 / 核显 / 旧电脑',desc:'把光影与古建细节预烘进高清贴图，保留彩绘、斗拱、石雕层次；不依赖强力显卡，画面接近最高画质，更适合手机和核显。'},
  fast:{icon:'⚡',name:'轻量模式',tag:'旧电脑 / 省流',desc:'只保留必需模型，打开最快，适合老旧设备或临时网络。'}
 };
@@ -54,8 +54,13 @@ try{
 // R30.2.2: 老 Intel HD/UHD 核显/软件渲染器显存与共享内存有限，高清档默认自动降载：
 // 全部贴图封顶 1024、跳过 18 机位/夜景预热与 HDR 环境球、关闭额外树影与低分辨率水面反射。
 // 仍保留贴图模式（高清版）的模型、烘焙贴图、近景陈设与基础光照。
-const lowGpu=/Intel.*(?:HD|UHD) Graphics|Microsoft Basic Render|SwiftShader|llvmpipe/i.test(gpuName);
-const hdLite=isHd&&(q.get('hd')==='lite'||q.get('hd')==='lite512'||mobile||lowGpu||(!/NVIDIA|AMD|Radeon|GeForce/i.test(gpuName)&&navigator.hardwareConcurrency<=2));
+// R30.2.3: 只有明确识别为“现代独显”（NVIDIA GTX/RTX/Quadro、AMD Radeon RX/Pro）才跑全量高清；
+// 其余显卡（Intel HD/UHD/Iris、GMA/Express、AMD 核显/老 Radeon、未知 GPU、软件渲染）一律默认低显存兼容。
+// 可用 ?hd=full 强制全量（仅建议 8GB 以上显存的 RTX/RX 独显使用）。
+const discreteGpu=/NVIDIA.*(?:GeForce\s+(?:GTX|RTX)|RTX|Quadro)|AMD.*Radeon\s+(?:RX|Pro)/i.test(gpuName);
+const lowGpu=!discreteGpu||/Intel.*(?:HD|UHD|Iris)|Microsoft Basic (?:Render|Display)|SwiftShader|llvmpipe|GMA|Express Chipset/i.test(gpuName);
+const forceFull=q.get('hd')==='full';
+const hdLite=isHd&&!forceFull&&(q.get('hd')==='lite'||q.get('hd')==='lite512'||mobile||lowGpu||(!/NVIDIA|AMD|Radeon|GeForce/i.test(gpuName)&&navigator.hardwareConcurrency<=2));
 const texCap=mobile?1024:(hdLite?(q.get('hd')==='lite512'||q.get('tex')==='512'?512:1024):0);
 const fallback=()=>{const url=new URL('../atlas/index.html',location.href);url.searchParams.set('city',city);if(q.get('shot'))url.searchParams.set('shot',q.get('shot'));if(known.includes(selected))url.searchParams.set('quality',selected);if(!can)url.searchParams.set('fallback','1');TCGuard.redirecting=true;location.replace(url)};
 if(!can||q.get('view')==='atlas'){fallback();return}
@@ -94,7 +99,7 @@ function choose(offlineEmpty){
  const wrap=document.createElement('div');wrap.className='tc-choose';wrap.append(style);
  const label=bj?'北京篇 · 紫禁城中轴':'古罗马篇 · 永恒之城';
  const order=(bj?['ultra','baked-hd','baked','fast']:['ultra','fast']).filter(t=>known.includes(t));
- const lead=offlineEmpty?'当前离线，本机还没有缓存任何画质。可以联网后刷新重新进入，或者现在先去「课前缓存」把需要的档位下载下来。':offline?'当前离线：只有标着「已缓存」的档位可以离线打开；未缓存的档位需要先联网或做课前缓存。':`${known.length} 档进入后随时能在场景右上角切换。电脑和核显笔记本想试更高清贴图选「贴图模式（高清版）」；手机、老旧电脑优先选「贴图模式」；想离线上课的话，可以先到首页做一次「课前缓存」。`;
+ const lead=offlineEmpty?'当前离线，本机还没有缓存任何画质。可以联网后刷新重新进入，或者现在先去「课前缓存」把需要的档位下载下来。':offline?'当前离线：只有标着「已缓存」的档位可以离线打开；未缓存的档位需要先联网或做课前缓存。':`${known.length} 档进入后随时能在场景右上角切换。独显电脑需要更多细节可选「贴图模式（高清版）」；手机、核显和老旧电脑优先选「贴图模式」；想离线上课的话，可以先到首页做一次「课前缓存」。`;
  const intro=document.createElement('div');
  intro.innerHTML=`<div class="tc-kicker">双城纪 · ${label}</div><h2>先选一档画质再进入</h2><p class="tc-lead">${lead}</p>`;
  const grid=document.createElement('div');grid.className='tc-grid';
@@ -102,15 +107,15 @@ function choose(offlineEmpty){
   const info=TIERS[t];
   const mb=tierMB(t),cached=have.has(t);
   const b=document.createElement('button');b.type='button';b.className='tc-card'+(t==='ultra'?' tc-main':t==='baked-hd'||t==='baked'?' tc-baked-main':'');b.dataset.tier=t;
-  const badge=t==='ultra'?'桌面顶配 · 不压缩画质':t==='baked-hd'?'电脑 / 核显笔记本 · 原尺寸浮雕':t==='baked'?'低配高清 · 主推':'最轻最快';
-  b.innerHTML=`<span class="tc-badge">${info.icon} ${badge}</span><h3>${info.name}</h3><span class="tc-tag">${info.tag}</span><p>${info.desc}</p><span class="tc-meta"><span>首次传输约 ${mb} MB${cached?' · <b>已缓存</b>':''}</span><span class="tc-go">选这一档 →</span></span>`;
+  const badge=t==='ultra'?'桌面顶配 · 高精度模型':t==='baked-hd'?'电脑 · 原尺寸浮雕':t==='baked'?'低配高清 · 主推':'最轻最快';
+  b.innerHTML=`<span class="tc-badge">${info.icon} ${badge}</span><h3>${info.name}</h3><span class="tc-tag">${info.tag}</span><p>${info.desc}</p><span class="tc-meta"><span>三维资源分片约 ${mb} MB${cached?' · <b>已缓存</b>':''}</span><span class="tc-go">选这一档 →</span></span>`;
   b.onclick=()=>{const u=new URL(location.href);u.searchParams.set('quality',t);location.replace(u)};
   grid.append(b);
  }
  const foot=document.createElement('div');foot.className='tc-foot';
  const cacheTier=bj?(known.includes('baked-hd')?'baked-hd':'baked'):'ultra';
  foot.innerHTML=`<a class="tc-cache" href="../index.html?cache=1&city=${city}&tier=${cacheTier}">↓ 先去课前缓存</a><a href="../atlas/index.html?city=${city}&shot=${poster}">🖼 先看图览</a><a href="../index.html">← 返回目录</a>`;
- const note=document.createElement('p');note.className='tc-note';note.textContent='课前缓存＝把整档模型和贴图提前存到本机，上课时不用等。站内保留四档：最高画质、贴图模式（高清版）、贴图模式、轻量模式。电脑和核显笔记本优先选「贴图模式（高清版）」或「最高画质」；手机、老旧电脑优先选「贴图模式」；轻量模式仅作最低配兜底。';
+ const note=document.createElement('p');note.className='tc-note';note.textContent='课前缓存＝把整档模型和贴图提前存到本机，上课时不用等。站内保留四档：最高画质、贴图模式（高清版）、贴图模式、轻量模式。电脑和核显笔记本优先选「贴图模式（高清版）」或「最高画质」；手机、核显和老旧电脑优先选「贴图模式」；轻量模式仅作最低配兜底。';
  wrap.append(intro,grid,foot,note);
  overlay.replaceChildren(wrap);
 }
@@ -123,11 +128,14 @@ if(!fixed&&!navigator.onLine&&location.protocol!=='file:'){
  if(!stored.includes(selected)){choose(!stored.length);return}
 }
 // A tier without gzip can start on browsers that have WebGL 2 but no decompressor.
+const codecOf=g=>g&&(g.codec||(g.gzip?'gzip':'raw'));
 const files=TC_INDEX.uploads[editionKey(selected)];
 const startGroups=files.start;
-if(typeof window.DecompressionStream!=='function'){
- const ids=[...files.start.map(g=>g.id),...Object.values(files.base),...Object.values(files.near),files.sky?.id];
- if(ids.some(id=>id&&TC_INDEX.map[id].gzip)){can=false;fallback();return}
+if((typeof window.DecompressionStream!=='function')||(typeof fetch!=='function')){
+ const ids=[...files.start.map(g=>g.id),...Object.values(files.base),...Object.values(files.near),files.sky?.id].filter(Boolean);
+ const needsGzip=ids.some(id=>TC_INDEX.map[id]&&codecOf(TC_INDEX.map[id])==='gzip');
+ const needsBin=ids.some(id=>TC_INDEX.map[id]&&TC_INDEX.map[id].parts.some(p=>/\.bin$/i.test(String(p[0]))));
+ if((typeof window.DecompressionStream!=='function'&&needsGzip)||(typeof fetch!=='function'&&needsBin&&location.protocol!=='file:')){can=false;fallback();return}
 }
 const init=q.get('shot');
 $('loading-overlay').style.backgroundImage="linear-gradient(#07191895,#061915cc),url('../atlas/view/"+poster+".webp')";
@@ -139,15 +147,22 @@ function enqueue(work){return new Promise((ok,no)=>{if(stopped()){no(Error('已�
 function pump(){while(jobs<limit&&queue.length){const job=queue.shift();if(stopped()){job.no(Error('已停止'));continue}jobs++;Promise.resolve().then(job.work).then(job.ok,job.no).finally(()=>{jobs--;pump()})}}
 function paintStatus(){
  if($('loading-overlay').classList.contains('hidden'))return;
+ const el=$('loading-status');if(!el)return;
  let extra=0;for(const v of live.values())extra+=v;
- $('loading-status').textContent=(bj?'北京中轴':'古罗马')+' · 已读取 '+((received+extra)/1e6).toFixed(1)+' MB'
+ el.textContent=(bj?'北京中轴':'古罗马')+' · 已读取 '+((received+extra)/1e6).toFixed(1)+' MB'
 }
 function queuePaint(){if(paintTimer)return;paintTimer=setTimeout(()=>{paintTimer=0;paintStatus()},120)}
 const delay=ms=>new Promise(done=>setTimeout(done,ms));
 const script=TCGuard.load;
-// Online packs are streamed with byte feedback and a stall watchdog (guard.fetchPart);
-// file:// offline packages keep using plain script tags, which work without fetch().
-async function chunkPart(path,size,lk){
+// Online .bin packs are streamed as ordinary binary with byte feedback, per-chunk hash checks
+// and a stall watchdog (TCGuard.fetchBin). file:// packages keep TC.receive + base64 JS scripts,
+// which work without fetch() from local files. A .bin chunk never falls back to script execution.
+async function chunkPart(path,size,lk,expectedHash,decoded){
+ if(/\.bin$/i.test(path)){
+  if(isFile)throw Error('本机直开版不能加载二进制分片 · '+path);
+  const got=await TCGuard.fetchBin(path,got=>{live.set(lk,Math.min(got,size));queuePaint()},45000,expectedHash||'',decoded);
+  return got.bytes
+ }
  if(isFile){await script(path);return}
  try{await TCGuard.fetchCode(path,got=>{live.set(lk,Math.min(got,size));queuePaint()})}
  catch(e){
@@ -158,20 +173,56 @@ async function chunkPart(path,size,lk){
   try{await script(path,240000)}catch(_){throw Error('网络中断或超时 · '+path)}
  }
 }
+// Limit simultaneous decompression of large groups so low-memory machines do not hold too many
+// raw buffers at once. Small texture/audio groups are not delayed by this gate.
+let bigInflate=0;const bigWait=[];
+async function limitInflate(run){
+ while(bigInflate>=2)await new Promise(done=>bigWait.push(done));
+ bigInflate++;
+ try{return await run()}finally{bigInflate--;if(bigWait.length)bigWait.shift()()}
+}
+async function digest20(data){
+ try{
+  if(!(globalThis.crypto&&crypto.subtle&&crypto.subtle.digest))return '';
+  const b=new Uint8Array(await crypto.subtle.digest('SHA-256',data));
+  return Array.from(b,x=>x.toString(16).padStart(2,'0')).join('').slice(0,20)
+ }catch(_){return ''}
+}
 async function chunks(id){
- const {parts:spec,gzip,bytes}=TC_INDEX.map[id];
+ const g=TC_INDEX.map[id],spec=g.parts,codec=codecOf(g),packed=g.packed??spec.reduce((n,p)=>n+p[1],0);
+ const decoded=codec==='gzip'&&spec.length===1&&/\.bin$/i.test(spec[0][0])?{id,bytes:g.bytes}:null;
  const pieces=[];parts.set(id,pieces);
  try{
   for(let i=0;i<spec.length;i++){
-   const path=spec[i][0],size=spec[i][1],lk=id+'|'+i;
-   try{await enqueue(()=>chunkPart(path,size,lk))}
+   const path=spec[i][0],size=spec[i][1],phash=spec[i][2]||'',lk=id+'|'+i;
+   try{const got=await enqueue(()=>chunkPart(path,size,lk,phash,decoded));if(got instanceof Uint8Array)pieces[i]=got}
    catch(err){live.delete(lk);if(stopped())throw Error('已停止');queuePaint();throw err}
    live.delete(lk);if(!pieces[i])throw Error('空资源 '+path);
    received+=size;paintStatus();
   }
-  let blob=new Blob(pieces);pieces.length=0;
-  const data=gzip?await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer():await blob.arrayBuffer();
-  if(data.byteLength!==bytes)throw Error('分包不完整 '+id);return data
+  const total=pieces.reduce((n,b)=>n+b.length,0);
+  const blob=new Blob(pieces);pieces.length=0;
+  let data;
+  if(codec==='gzip'){
+   // If an HTTP Content-Encoding layer was already decoded by the browser (only possible for a
+   // single stored gzip member), the fetched body is already the raw payload; never gunzip twice.
+   if(decoded&&total===g.bytes&&packed!==g.bytes){data=await blob.arrayBuffer()}
+   else{
+    const run=()=>{
+     if(typeof window.DecompressionStream!=='function')throw Error('浏览器不支持 gzip 解压');
+     return new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+    };
+    data=await (g.bytes>=8e6?limitInflate(run):run());
+   }
+  }else data=await blob.arrayBuffer();
+  if(data.byteLength!==g.bytes)throw Error('分包不完整 '+id);
+  // Logical content integrity: the map key is the first 20 hex chars of SHA-256(raw payload).
+  // Also check the reconstructed bytes on file:// when SubtleCrypto is available.
+  if(!window.TC_SKIP_PAYLOAD_HASH){
+   const h=await digest20(data);
+   if(h&&h!==id)throw Error('资源校验失败 '+id);
+  }
+  return data
  }finally{parts.delete(id)}
 }
 const get=id=>{if(!pending.has(id))pending.set(id,chunks(id).finally(()=>pending.delete(id)));return pending.get(id)};
@@ -203,7 +254,7 @@ async function complete(){
  const worker=async()=>{while(todo.length){const id=todo.shift();if(!reserve.has(id))reserve.set(id,await get(id))}};
  await Promise.allSettled([worker(),worker(),worker()])
 }
-window.TC={rich:isHd,hdLite,texCap,lowGpu,gpu:gpuName,complete,mobile,enableAudio,firstFrame,city,bj,quality,tier:selected,weak,fixed,choices,files,receive,toURL,register,fail,fallback,
+window.TC={rich:isHd,isHd,hdLite,texCap,lowGpu,discreteGpu,gpu:gpuName,complete,mobile,enableAudio,firstFrame,city,bj,quality,tier:selected,weak,fixed,choices,files,receive,toURL,register,fail,fallback,
  read:(path,near=false)=>{const id=(near?files.near:files.base)[key(path)];if(!id)throw Error('缺少模型 '+path);used.add(id);return reserve.has(id)?Promise.resolve(reserve.get(id)):get(id)},
  status:()=>({bytes:received,pending:pending.size})};
 $('cinema-canvas').addEventListener('webglcontextlost',e=>{

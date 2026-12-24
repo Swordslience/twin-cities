@@ -29,15 +29,55 @@
  observer.observe($('loading-status'),{subtree:true,childList:true,characterData:true});
  function finish(){clearTimeout(timer);observer.disconnect()}
  function hold(){clearTimeout(timer);observer.disconnect()}
+ function errText(reason){
+   let s='';
+   if(typeof reason==='string')s=reason;
+   else if(reason&&typeof reason.message==='string')s=reason.message;
+   else if(reason&&reason.error&&typeof reason.error.message==='string')s=reason.error.message;
+   else if(reason&&reason.reason!=null)s=errText(reason.reason);
+   else if(reason&&reason.type)s='资源加载中断（'+reason.type+'）';
+   else if(reason&&typeof reason.toString==='function'&&reason.toString()!=='[object Object]')s=reason.toString();
+   if(!s){try{s=JSON.stringify(reason).slice(0,120)}catch{}}
+   return s||'启动失败'
+ }
+ function hdDowngradeTarget(msg){
+   const q=new URLSearchParams(location.search);
+   if(q.get('quality')!=='baked-hd')return null;
+   // 仅内存/显存/图形上下文/WASM/文件读取压力类错误自动降载；缺文件或版本不一致直接报错，避免无意义重载。
+   if(!/图形上下文丢失|context.?lost|Aborted|out of memory|内存|显存|allocation failed|Array buffer|INSUFFICIENT_RESOURCES|NotReadableError|WebAssembly|ERR_FAILED|ERR_OUT_OF_MEMORY/i.test(msg))return null;
+   const low=q.get('hd')==='lite512'||q.get('tex')==='512';
+   if(low){
+     // 在线完整版仍有「贴图模式（非高清）」可兜底：降到 512 仍失败时自动切过去，保证能上课；离线单档包没有该档则停在错误页。
+     const city=document.body.dataset.chapter||'beijing';
+     if(window.TC_INDEX?.uploads?.[city+'-baked'])return {quality:'baked',hd:null,tex:null,auto:'mem'};
+     return null;
+   }
+   if(q.get('hd')==='lite')return {hd:'lite512',tex:null};
+   if(!q.get('hd')||q.get('hd')==='full')return {hd:'lite',tex:null};
+   return null;
+ }
  function fail(reason){
    if(failed||window.TC?.closing||window.__TC_CHOOSE__)return;
+   const msg=errText(reason);
+   const down=hdDowngradeTarget(msg);
+   if(down){
+     failed=true;finish();abortLive();
+     console.warn('高清贴图载入失败，自动切换低内存模式 '+(down.quality||'hd='+down.hd)+'：'+msg);
+     try{
+       const u=new URL(location.href);
+       if(down.quality)u.searchParams.set('quality',down.quality);
+       for(const k of ['hd','tex'])if(down[k]===null)u.searchParams.delete(k);else if(down[k])u.searchParams.set(k,down[k]);
+       if(down.auto)u.searchParams.set('auto',down.auto);
+       location.replace(u);return
+     }catch(_){}
+   }
    failed=true;finish();abortLive();console.error(reason);
    const box=document.createElement('section');box.id='startup-error';box.setAttribute('role','alert');
    box.style.cssText='position:fixed;inset:0;z-index:2147483647;display:grid;place-content:center;justify-items:center;text-align:center;background:#102c29f5;color:#fff;padding:20px;line-height:1.7;font:16px/1.7 system-ui;overflow-wrap:anywhere';
    const h=document.createElement('h2');h.textContent=ready?'三维画面已中断':'本章未能载入';
-   const p=document.createElement('p');p.textContent=String(reason?.message||reason).slice(0,158);
+   const p=document.createElement('p');p.textContent=msg.slice(0,158);
    const help=document.createElement('p');help.textContent=location.protocol==='file:'?'请完整解压离线包，保留原有文件夹。':'请联网刷新，或回到章节目录重新缓存本档。';
-   if(p.textContent.includes('图形上下文丢失'))help.textContent='显存或 C 盘剩余空间不足会导致中断。请先关闭其他三维页面/视频，并清理 C 盘至少数 GB 后再重新载入；也可直接切换图览。';
+   if(p.textContent.includes('图形上下文丢失')||/内存|显存|memory|Aborted|allocation failed|INSUFFICIENT_RESOURCES|NotReadableError/i.test(p.textContent))help.textContent='显存或 C 盘剩余空间不足会导致中断。请先关闭其他三维页面/视频，并清理 C 盘至少数 GB 后再重新载入；也可直接切换图览。';
    const retry=document.createElement('button');retry.textContent='重新载入';retry.onclick=()=>location.reload();
    retry.style.cssText='padding:10px 20px;margin:16px;background:#e8d5a7;color:#182f2a;border:0;border-radius:6px;cursor:pointer';
    link.textContent='切换图览 ↗';
@@ -66,10 +106,17 @@
    document.head.appendChild(t)
   })
  }
- // 分包流式读取：只要还在持续收到字节就不超时；只有连续 45 秒没有新数据才中断并重试（最多 3 次）。
+ // 分包流式读取：只要还在持续收到字节就不超时；只有连续 45 秒没有新数据才中断并重试（最多尝试 8 次）。
  // 每次尝试都从 0 字节重下（Cloudflare Pages 不支持断点续传），进度会回到该分包的起点。
  // 定时器被主线程长任务（模型解析/贴图解码）或后台标签节流拖晚时不算网络卡死，重新计时。
- function fetchPart(path,onBytes,stall=45000){
+ function hex(buf){return Array.from(new Uint8Array(buf),b=>b.toString(16).padStart(2,'0')).join('')}
+ async function digest20(bytes){
+  try{
+   if(!(globalThis.crypto&&crypto.subtle&&crypto.subtle.digest))return '';
+   return hex(await crypto.subtle.digest('SHA-256',bytes)).slice(0,20)
+  }catch(_){return ''}
+ }
+ function fetchPartEx(path,onBytes,stall=45000,expectedHash='',decoded=null){
   return (async()=>{
    for(let n=0;;n++){
     if(failed)throw Error('已停止');
@@ -83,8 +130,9 @@
     };
     try{
      arm();
-     const resp=await fetch('../'+path,{signal:ctrl.signal});
+     const resp=await fetch('../'+path,{signal:ctrl.signal,cache:n?'reload':'default'});
      if(!resp.ok)throw Error('HTTP '+resp.status+' · '+path);
+     const encoding=(resp.headers.get('content-encoding')||'').toLowerCase();
      const reader=resp.body&&resp.body.getReader?resp.body.getReader():null;
      if(reader){
       for(;;){const {done,value}=await reader.read();if(done)break;arm();bufs.push(value);got+=value.length;onBytes&&onBytes(got)}
@@ -93,17 +141,27 @@
      }
      clearTimeout(stallTimer);liveAbort.delete(ctrl);
      const out=new Uint8Array(got);let off=0;for(const b of bufs)out.set(b,off),off+=b.length;
-     return out
+     // Normal HTTP decompression returns the stored part. An origin may instead label
+     // one complete internal gzip member. Allow that only when the decoded digest matches.
+     if(expectedHash){
+      const h=await digest20(out);
+      const direct=decoded && /^(gzip|x-gzip)$/.test(encoding) && got===decoded.bytes && h===decoded.id;
+      if(h&&h!==expectedHash&&!direct)throw Error('分片校验失败 · '+path);
+     }
+     return {bytes:out,encoding}
     }catch(e){
      clearTimeout(stallTimer);liveAbort.delete(ctrl);
      if(failed)throw Error('已停止');
-     if(n>=7)throw Error('网络中断或超时（已重试 8 次） · '+path);
+     const last=String(e&&e.message||'');
+     if(n>=7)throw Error(/校验失败/.test(last)?'分片校验失败（已尝试 8 次） · '+path:/^HTTP /.test(last)?last+'（已尝试 8 次）':'网络中断或超时（已尝试 8 次） · '+path);
      onBytes&&onBytes(0);pulse();
      await new Promise(r=>setTimeout(r,Math.min(900*(n+1),6000)))
     }
    }
   })()
  }
+ function fetchPart(path,onBytes,stall=45000){return fetchPartEx(path,onBytes,stall).then(r=>r.bytes)}
+ function fetchBin(path,onBytes,stall=45000,expectedHash='',decoded=null){return fetchPartEx(path,onBytes,stall,expectedHash,decoded)}
  function execText(text){
   return new Promise((ok,no)=>{
    const url=URL.createObjectURL(new Blob([text],{type:'text/javascript'})),t=document.createElement('script');
@@ -116,7 +174,7 @@
   const bytes=await fetchPart(path,onBytes);
   await execText(new TextDecoder().decode(bytes))
  }
- window.TCGuard={load,fail,firstFrame,link,hashes,hold,fetchPart,execText,fetchCode,get failed(){return failed}};
+ window.TCGuard={load,fail,firstFrame,link,hashes,hold,fetchPart,fetchBin,execText,fetchCode,get failed(){return failed}};
  pulse();
  (async()=>{
    await load('shared/index.js',40000);

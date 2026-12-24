@@ -19,3 +19,6 @@ Thumbs.db
 # 本地临时输出
 dist/
 dist21/
+# 本地调试副本（dist 拷贝）与烘焙贴图覆盖产物
+/r31dbg/
+/baked_overrides/

@@ -806,9 +806,26 @@ export function createPalaceCraft(group,bank,tier) {
       mesh.frustumCulled=false;
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
       root.add(mesh);
-      pools.set(key,{mesh,cap});
+      pools.set(key,{mesh,cap,lastUsed:performance.now()});
     }
     return pools.get(key);
+  }
+  // 低显存兼容档：只保留当前机位实际用到的雕饰池；离开宫城机位或长时间未用时释放几何/实例缓冲。
+  // 材质为全局共享，不释放；同一机位再次需要时按原工厂函数重建，外观与全量档一致。
+  function disposePool(key){
+    const p=pools.get(key);if(!p)return;
+    p.mesh.removeFromParent();
+    p.mesh.dispose?.();
+    p.mesh.geometry?.dispose();
+    pools.delete(key);
+  }
+  function sweepPools(now,active){
+    if(!TC.hdLite)return;
+    if(!active){for(const key of [...pools.keys()])disposePool(key);return;}
+    for(const [key,p] of [...pools]){
+      if(p.mesh.count>0){p.lastUsed=now;continue;}
+      if(now-(p.lastUsed||now)>800)disposePool(key);
+    }
   }
   function mount([kind,x,y,z,yaw,a,b,c,d,e]) {
     const sn=sin(yaw),cs=cos(yaw);
@@ -889,7 +906,7 @@ export function createPalaceCraft(group,bank,tier) {
   const visible=[];
   function update(camera,active){
     root.visible=active;
-    if(!active){changed=true;return;}
+    if(!active){changed=true;sweepPools(performance.now(),false);return;}
     matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     if(!changed && last.equals(matrix) && group.scale.y===lastScale)return;
     changed=false;
@@ -917,8 +934,9 @@ export function createPalaceCraft(group,bank,tier) {
     for(const {mesh} of pools.values()){
       finishRows(mesh,false);
     }
+    sweepPools(performance.now(),true);
   }
-  return {register,update};
+  return {register,update,status:()=>({pools:[...pools.keys()],active:Object.fromEntries([...pools].filter(([,p])=>p.mesh.count>0).map(([k,p])=>[k,p.mesh.count]))})};
 }
 
 // Optional entry points from the comparison sheet. Only the initial position

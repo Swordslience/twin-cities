@@ -17,10 +17,14 @@ self.addEventListener('fetch',e=>{
  // A page already open during an upgrade may ask for an earlier script.
  // Let its integrity check decide. Never substitute another build from the cache.
  const remote=()=>fetch(req,{cache:'no-store'});
- if((asked&&asked!==version)||req.cache==='reload'){e.respondWith(remote());return}
+ const hit=()=>caches.open(store).then(c=>c.match(root+'.cached/'+key)).catch(()=>null);
+ if(asked&&asked!==version){e.respondWith(remote());return}
+ // Reload normally goes to the network so an online refresh can pick up a new build;
+ // if the network is unavailable (offline classroom), fall back to the complete cached copy.
+ if(req.cache==='reload'){e.respondWith((async()=>{try{return await remote()}catch(err){const h=await hit();if(h)return h;throw err}})());return}
  e.respondWith((async()=>{
-   const hit=await caches.open(store).then(c=>c.match(root+'.cached/'+key)).catch(()=>null);
-   if(hit)return hit;
+   const h=await hit();
+   if(h)return h;
    return remote()
  })());
 });

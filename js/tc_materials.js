@@ -911,9 +911,12 @@ export class TwinCitiesMaterialBank {
     const limit = this.palaceDetail
       ? viewportHeight * .093
       : THREE.MathUtils.clamp(viewportHeight * .128, 68, 172);
+    // [2026-12-23 全域补丁] 最高画质 / 贴图模式（高清版）：瓦垄不再按距离阈值开关，全域常显（避免切近时逐片“长出来”）。
+    // 手机 / 轻量 / hdLite 低显存档仍按原距离阈值。
+    const lock = !TC.mobile && !TC.hdLite && (this.tier === 'ultra' || TC.rich);
     for (const mesh of this.tileRows) {
       const box = mesh.geometry.boundingBox;
-      const visible=beijing && box.distanceToPoint(eye)<limit;
+      const visible=beijing && (lock || box.distanceToPoint(eye)<limit);
       if(mesh.visible!==visible && mesh.castShadow)TC.castersChanged=true;
       mesh.visible=visible;
     }

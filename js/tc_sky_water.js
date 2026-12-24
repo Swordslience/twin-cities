@@ -501,7 +501,8 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
   sunLight.position.set(...MOODS.sunset.sunPos);
   sunLight.castShadow = renderer.shadowMap.enabled;
   if (sunLight.castShadow) {
-    const sSize = TC.hdLite ? 2048 : (tier === 'ultra' || tier === 'baked' ? 4096 : (tier === 'fast' ? 1024 : 2048));
+    // [2026-12-23 全域补丁] ultra 与 贴图模式（高清版，rich）阴影贴图 4096→8192；普通贴图模式 4096 不变；hdLite 2048。
+    const sSize = TC.hdLite ? 2048 : (tier === 'ultra' || (tier === 'baked' && TC.rich) ? 8192 : (tier === 'baked' ? 4096 : (tier === 'fast' ? 1024 : 2048)));
     sunLight.shadow.mapSize.set(sSize, sSize);
     sunLight.shadow.camera.near = 1;
     sunLight.shadow.camera.far = 5700;
@@ -712,7 +713,13 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
     skyUniforms.uTime.value = elapsed;
     for (const wu of waterUniformsList) wu.uTime.value = elapsed;
     if (sunLight.castShadow) {
-      const span = palace ? THREE.MathUtils.clamp(distance * 1.1, palaceDetail ? 32 : 56, 1580) : 158;
+      const rawSpan = palace ? THREE.MathUtils.clamp(distance * 1.1, palaceDetail ? 32 : 56, 1580) : 158;
+      // [2026-12-23 全域补丁] 阴影盒 span 档位化（ultra / 高清版）：只在跨档时改变投影与 texel 网格，
+      // 停走/变焦时不再每步重排阴影（跨度最多比原值大 1.35×）。低配档保持连续 span。
+      let span = rawSpan;
+      if (palace && tracked && (tier === 'ultra' || TC.rich)) {
+        for (const s of [32,44,60,84,116,160,220,300,410,560,760,1040,1400,1580]) if (rawSpan <= s) { span = s; break; }
+      }
       const step=2*span/sunLight.shadow.mapSize.x;
       candidate.set(Math.round(target.x/step)*step,palace?Math.round(target.y/step)*step:0,Math.round(target.z/step)*step);
       nextSpan=span;
