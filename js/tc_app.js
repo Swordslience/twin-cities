@@ -693,38 +693,44 @@ async function mergeStaticRootMobile(root, bank) {
   });
   let mergedCount = 0, removed = 0;
   const v3 = new THREE.Vector3(), nm = new THREE.Matrix3();
+  // R32.7 几何量化：先求本 root 合并后的真实世界范围，position → Int16 定点（每轴独立 scale，±32767）。
+  // 着色器里 transformed = transformed * uQScale + uQOff 还原；这是 glTF KHR_mesh_quantization 的标准做法。
+  const qBox = new THREE.Box3(), qTmp = new THREE.Box3(), qOn = TC.geoDiet !== false, qMats = [];
+  if (qOn) for (const arr of groups.values()) for (const o of arr) {
+    const g = o.geometry; if (!g.boundingBox) g.computeBoundingBox();
+    if (g.boundingBox) { qTmp.copy(g.boundingBox).applyMatrix4(o.matrixWorld); qBox.union(qTmp); }
+  }
+  let qcx = 0, qcy = 0, qcz = 0, qsx = 1, qsy = 1, qsz = 1;
+  if (qOn && !qBox.isEmpty()) {
+    qcx = (qBox.min.x + qBox.max.x) / 2; qcy = (qBox.min.y + qBox.max.y) / 2; qcz = (qBox.min.z + qBox.max.z) / 2;
+    qsx = Math.max((qBox.max.x - qBox.min.x) / 65534, 1e-5);
+    qsy = Math.max((qBox.max.y - qBox.min.y) / 65534, 1e-5);
+    qsz = Math.max((qBox.max.z - qBox.min.z) / 65534, 1e-5);
+  }
   for (const [gKey, arr] of groups.entries()) {
     groups.delete(gKey);
     if (arr.length < 2) continue;
-    const first = arr[0], g0 = first.geometry, keys = Object.keys(g0.attributes).sort();
+    const first = arr[0], g0 = first.geometry, keys = Object.keys(g0.attributes).filter(k => k !== 'color_1').sort();
     const binding = bindingByMesh.get(first);
     const baseMat = binding ? binding.base : first.material;
     const detailMat = binding ? binding.detail : null;
     let totalV = 0, totalI = 0;
     for (const o of arr) { totalV += o.geometry.attributes.position.count; totalI += o.geometry.index.count; }
     const outAttrs = {};
-    // S3 手机端顶点压缩（只改合并输出格式，不改着色器）：
-    //  normal → Int8（±127；three 内置材质在顶点着色器里会 normalize，方向不变）
-    //  uv → Uint16 归一化（仅当该组所有 uv 都落在 0–1，否则保持 Float32 以免破坏平铺）
-    // 每顶点 32B → 19B，视觉不可区分（three r170 微测试：normal 平均差 0.05/255，uv 0.002/255）。
-    let uvOk = true;
-    const uvKeys = keys.filter(k => /^uv\d*$/.test(k) && g0.attributes[k].itemSize === 2);
-    if (uvKeys.length) {
-      scanUv: for (const k of uvKeys) {
-        for (const o of arr) {
-          const ua = o.geometry.attributes[k];
-          if (!ua || ua.itemSize !== 2 || !ua.array) { uvOk = false; break scanUv; }
-          const A = ua.array;
-          for (let i = 0; i < A.length; i++) { const v = A[i]; if (!(v >= 0 && v <= 1)) { uvOk = false; break scanUv; } }
-        }
-      }
-    }
+    // R32.7 手机端顶点编码（只改合并输出格式，不改着色器）：
+    //  normal → Int8 normalized（±127，glTF 标准做法，iOS 支持可靠）—— 省 208MB
+    //  uv     → 保持 Float32（UNSIGNED_SHORT 归一化在 iPhone 真机上是黑块的第二嫌疑，先撤）
+    //  同时丢弃 color_1（three 内置材质从不读取，纯冗余）—— 省 63MB
+    // 因此这里不再扫描 uv 的 0–1 范围（原扫描 8000 万个浮点，纯浪费启动时间）。
+    // 需要整体退回全 Float32 时置 window.TC.geoDiet = false。
+    const geoDiet = TC.geoDiet !== false;
     for (const k of keys) {
       const a0 = g0.attributes[k];
-      const asUv = uvOk && /^uv\d*$/.test(k) && a0.itemSize === 2;
-      const asN = k === 'normal' && a0.itemSize === 3;
-      const Ctor = asUv ? Uint16Array : asN ? Int8Array : a0.array.constructor;
-      outAttrs[k] = { arr: new Ctor(totalV * a0.itemSize), itemSize: a0.itemSize, normalized: (asUv || asN) ? true : a0.normalized, offset: 0, enc: asUv ? 1 : asN ? 2 : 0 };
+      const asUv = false;
+      const asP = geoDiet && k === 'position' && a0.itemSize === 3;
+      const asN = geoDiet && k === 'normal' && a0.itemSize === 3;
+      const Ctor = asP ? Int16Array : asUv ? Uint16Array : asN ? Int8Array : a0.array.constructor;
+      outAttrs[k] = { arr: new Ctor(totalV * a0.itemSize), itemSize: a0.itemSize, normalized: (asUv || asN) ? true : asP ? false : a0.normalized, offset: 0, enc: asP ? 3 : asUv ? 1 : asN ? 2 : 0 };
     }
     const outIndex = totalV < 65535 ? new Uint16Array(totalI) : new Uint32Array(totalI);
     const discarded = detailMat ? new Set() : null;
@@ -737,9 +743,20 @@ async function mergeStaticRootMobile(root, bank) {
       for (const k of keys) {
         const a = src.attributes[k], rec = outAttrs[k], dst = rec.arr, off = rec.offset, it = rec.itemSize;
         if (k === 'position') {
-          for (let vi = 0; vi < posCount; vi++) {
-            v3.fromBufferAttribute(a, vi).applyMatrix4(m);
-            const b0 = off + vi * it; dst[b0] = v3.x; dst[b0 + 1] = v3.y; dst[b0 + 2] = v3.z;
+          if (rec.enc === 3) {
+            const ix = 1 / qsx, iy = 1 / qsy, iz = 1 / qsz;
+            for (let vi = 0; vi < posCount; vi++) {
+              v3.fromBufferAttribute(a, vi).applyMatrix4(m);
+              const b0 = off + vi * it;
+              let q = Math.round((v3.x - qcx) * ix); dst[b0] = q < -32767 ? -32767 : q > 32767 ? 32767 : q;
+              q = Math.round((v3.y - qcy) * iy); dst[b0 + 1] = q < -32767 ? -32767 : q > 32767 ? 32767 : q;
+              q = Math.round((v3.z - qcz) * iz); dst[b0 + 2] = q < -32767 ? -32767 : q > 32767 ? 32767 : q;
+            }
+          } else {
+            for (let vi = 0; vi < posCount; vi++) {
+              v3.fromBufferAttribute(a, vi).applyMatrix4(m);
+              const b0 = off + vi * it; dst[b0] = v3.x; dst[b0 + 1] = v3.y; dst[b0 + 2] = v3.z;
+            }
           }
         } else if (k === 'normal') {
           if (rec.enc === 2) {
@@ -783,8 +800,26 @@ async function mergeStaticRootMobile(root, bank) {
     const mg = new THREE.BufferGeometry();
     for (const k of keys) { const r = outAttrs[k]; mg.setAttribute(k, new THREE.BufferAttribute(r.arr, r.itemSize, r.normalized)); }
     mg.setIndex(new THREE.BufferAttribute(outIndex, 1));
-    mg.computeBoundingBox(); mg.computeBoundingSphere();
-    const merged = new THREE.Mesh(mg, baseMat);
+    let meshMat = baseMat;
+    if (qOn && outAttrs.position && outAttrs.position.enc === 3) {
+      // 顶点已是定点编码，真实范围必须手填（几何值域是 ±32767，自动算出来的包围盒完全错）
+      mg.boundingBox = new THREE.Box3(qBox.min.clone(), qBox.max.clone());
+      mg.boundingSphere = mg.boundingBox.getBoundingSphere(new THREE.Sphere());
+      // 材质必须独立 clone：反量化是 per-mesh 的，不能污染 bank 里共享的原材质
+      const uS = { value: new THREE.Vector3(qsx, qsy, qsz) };
+      const uO = { value: new THREE.Vector3(qcx, qcy, qcz) };
+      meshMat = baseMat.clone();
+      meshMat.onBeforeCompile = (sh) => {
+        sh.uniforms.uQScale = uS; sh.uniforms.uQOff = uO;
+        sh.vertexShader = 'uniform vec3 uQScale;\nuniform vec3 uQOff;\n' + sh.vertexShader
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\n\ttransformed = transformed * uQScale + uQOff;');
+      };
+      meshMat.customProgramCacheKey = () => 'q16';
+      qMats.push({ base: baseMat, own: meshMat });
+    } else {
+      mg.computeBoundingBox(); mg.computeBoundingSphere();
+    }
+    const merged = new THREE.Mesh(mg, meshMat);
     merged.name = 'merged:' + (baseMat.name || baseMat.type) + ':' + (arr.length);
     merged.castShadow = first.castShadow; merged.receiveShadow = first.receiveShadow;
     merged.renderOrder = first.renderOrder; merged.layers.mask = first.layers.mask;

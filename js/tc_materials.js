@@ -44,12 +44,21 @@ export class TwinCitiesMaterialBank {
           const matCap=TC.texCap||1024;
           const bw=bitmap.naturalWidth||bitmap.width,bh=bitmap.naturalHeight||bitmap.height;
           if(TC.mobile){
-            // 手机端：外置贴图统一经 canvas 精确缩放后转为紧凑 ImageBitmap（不依赖 createImageBitmap 的 resizeWidth），
-            // 并立即释放 canvas 背板，避免 <img> 解码缓存与 canvas 双重驻留。
+            // 手机端：外置贴图统一经 canvas 精确缩放。
+            // R32.7：不再转 createImageBitmap —— iPhone 真机上它偶发返回空位图，
+            // 表现为中景大片纯黑；canvas 直接作为纹理源最稳，占用与 ImageBitmap 相同（512² × 4B）。
+            // 缩放后做一次非空校验，空则回退原图（宁可多占显存也不出黑块）。
             try{
               const s=Math.max(bw,bh)>matCap?matCap/Math.max(bw,bh):1,cw=Math.max(1,Math.round(bw*s)),ch=Math.max(1,Math.round(bh*s));
-              const cv=document.createElement('canvas');cv.width=cw;cv.height=ch;cv.getContext('2d').drawImage(bitmap,0,0,cw,ch);
-              try{const ib=await createImageBitmap(cv);cv.width=1;cv.height=1;bitmap=ib}catch(_){bitmap=cv}
+              const cv=document.createElement('canvas');cv.width=cw;cv.height=ch;
+              const c2=cv.getContext('2d',{alpha:true});
+              c2.drawImage(bitmap,0,0,cw,ch);
+              let ok=false;
+              try{
+                const probe=(x,y)=>{const d=c2.getImageData(x,y,1,1).data;return !(d[0]===0&&d[1]===0&&d[2]===0&&d[3]===0);};
+                ok=probe(Math.min(2,cw-1),Math.min(2,ch-1))||probe(cw>>1,ch>>1);
+              }catch(_){ok=true}
+              if(ok)bitmap=cv;
             }catch(_){}
           }else if(Math.max(bw,bh)>matCap){
             const s=matCap/Math.max(bw,bh),cw=Math.max(1,Math.round(bw*s)),ch=Math.max(1,Math.round(bh*s));
