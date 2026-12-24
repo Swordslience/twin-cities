@@ -715,7 +715,7 @@ async function mergeStaticRootMobile(root, bank) {
           const ua = o.geometry.attributes[k];
           if (!ua || ua.itemSize !== 2 || !ua.array) { uvOk = false; break scanUv; }
           const A = ua.array;
-          for (let i = 0; i < A.length; i++) { const v = A[i]; if (v < -0.0005 || v > 1.0005) { uvOk = false; break scanUv; } }
+          for (let i = 0; i < A.length; i++) { const v = A[i]; if (!(v >= 0 && v <= 1)) { uvOk = false; break scanUv; } }
         }
       }
     }
@@ -756,7 +756,9 @@ async function mergeStaticRootMobile(root, bank) {
         } else if (rec.enc === 1) {
           for (let vi = 0; vi < posCount; vi++) {
             const b0 = off + vi * 2, s0 = vi * 2;
-            dst[b0] = Math.round(a.array[s0] * 65535); dst[b0 + 1] = Math.round(a.array[s0 + 1] * 65535);
+            const u0 = a.array[s0], v0 = a.array[s0 + 1];
+            dst[b0] = Math.min(65535, Math.max(0, Math.round(u0 * 65535)));
+            dst[b0 + 1] = Math.min(65535, Math.max(0, Math.round(v0 * 65535)));
           }
         } else if (k === 'tangent' && it === 4) {
           for (let vi = 0; vi < posCount; vi++) {

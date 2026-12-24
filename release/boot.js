@@ -193,6 +193,15 @@ window.TCMobStep=function(why){
   mobWriteLedger({tier:curTier,rung:curRung,state:'static',t0:Date.now(),chain});
   renderMobSafeCard(why||'ladder-end');return true;
  }
+ // 第一次失败后的第二次尝试：不直接掉到轻量档，仍留在用户选的贴图档，只把贴图压到 512 换内存余量。
+ if(chain===1&&curTier!=='fast'){
+  try{
+   const u=new URL(mobUrlFor({quality:curTier}),location.href);
+   if(!u.searchParams.get('tex'))u.searchParams.set('tex','512');
+   mobWriteLedger({tier:curTier,rung:curRung,state:'nav',t0:Date.now(),chain});
+   TCGuard.redirecting=true;location.replace(u.href);return true;
+  }catch(_){}
+ }
  mobWriteLedger({tier:'fast',rung:0,state:'nav',t0:Date.now(),chain});
  TCGuard.redirecting=true;
  try{location.replace(mobUrlFor({quality:'fast'}))}catch(_){renderMobSafeCard('nav-fail')}
