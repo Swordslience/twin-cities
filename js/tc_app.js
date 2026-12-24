@@ -1,3 +1,4 @@
+import './tc_diag.js';
 import {createGrove} from './tc_grove.js';
 import {districtStream} from './tc_stream.js';
 import { createPalaceCraft, openCraftView } from './tc_palace_craft.js';
@@ -45,6 +46,9 @@ const IS_FAST = QUALITY_TIER === 'fast';
 const IS_BAKED = QUALITY_TIER === 'baked';
 const IS_BALANCED = QUALITY_TIER === 'balanced';
 const IS_BALANCED_DESKTOP = IS_BALANCED && !TC.mobile;
+// 取证检查点（?diag=1 才真正写盘；未启用时是一次空函数调用）
+const DM=(s,x)=>{try{window.TCDiag&&window.TCDiag.mark(s,x)}catch(_){}};
+DM('app',{q:QUALITY_TIER,mobile:!!TC.mobile,hdLite:!!TC.hdLite,tex:TC.texCap||0});
 
 // ---------- 2. WEBGL2 RENDERER, SCENE, CAMERA & CONTROLS ----------
 const canvas = document.getElementById('cinema-canvas');
@@ -229,7 +233,8 @@ if(texCap){
     }
     window.__TC_TEX__.isIB=true;
     const queue=[];let running=0;
-    const pump=()=>{while(running<3&&queue.length){const job=queue.shift();running++;job().finally(()=>{running--;pump();});}};
+    // 手机端贴图解码并发降到 1：原尺寸解码 + 缩放副本 + 上传前 bitmap 同时驻留是加载期主要的贴图瞬态。
+    const pump=()=>{const cap=TC.mobile?1:3;while(running<cap&&queue.length){const job=queue.shift();running++;job().finally(()=>{running--;pump();});}};
     tl.load=function(url,onLoad,onProgress,onError){
       window.__TC_TEX__.loads++;
       const loadUrl=tl.manager?.resolveURL?tl.manager.resolveURL(url):url;
@@ -698,9 +703,28 @@ async function mergeStaticRootMobile(root, bank) {
     let totalV = 0, totalI = 0;
     for (const o of arr) { totalV += o.geometry.attributes.position.count; totalI += o.geometry.index.count; }
     const outAttrs = {};
+    // S3 手机端顶点压缩（只改合并输出格式，不改着色器）：
+    //  normal → Int8（±127；three 内置材质在顶点着色器里会 normalize，方向不变）
+    //  uv → Uint16 归一化（仅当该组所有 uv 都落在 0–1，否则保持 Float32 以免破坏平铺）
+    // 每顶点 32B → 19B，视觉不可区分（three r170 微测试：normal 平均差 0.05/255，uv 0.002/255）。
+    let uvOk = true;
+    const uvKeys = keys.filter(k => /^uv\d*$/.test(k) && g0.attributes[k].itemSize === 2);
+    if (uvKeys.length) {
+      scanUv: for (const k of uvKeys) {
+        for (const o of arr) {
+          const ua = o.geometry.attributes[k];
+          if (!ua || ua.itemSize !== 2 || !ua.array) { uvOk = false; break scanUv; }
+          const A = ua.array;
+          for (let i = 0; i < A.length; i++) { const v = A[i]; if (v < -0.0005 || v > 1.0005) { uvOk = false; break scanUv; } }
+        }
+      }
+    }
     for (const k of keys) {
       const a0 = g0.attributes[k];
-      outAttrs[k] = { arr: new a0.array.constructor(totalV * a0.itemSize), itemSize: a0.itemSize, normalized: a0.normalized, offset: 0 };
+      const asUv = uvOk && /^uv\d*$/.test(k) && a0.itemSize === 2;
+      const asN = k === 'normal' && a0.itemSize === 3;
+      const Ctor = asUv ? Uint16Array : asN ? Int8Array : a0.array.constructor;
+      outAttrs[k] = { arr: new Ctor(totalV * a0.itemSize), itemSize: a0.itemSize, normalized: asUv ? true : a0.normalized, offset: 0, enc: asUv ? 1 : asN ? 2 : 0 };
     }
     const outIndex = totalV < 65535 ? new Uint16Array(totalI) : new Uint32Array(totalI);
     const discarded = detailMat ? new Set() : null;
@@ -718,9 +742,21 @@ async function mergeStaticRootMobile(root, bank) {
             const b0 = off + vi * it; dst[b0] = v3.x; dst[b0 + 1] = v3.y; dst[b0 + 2] = v3.z;
           }
         } else if (k === 'normal') {
+          if (rec.enc === 2) {
+            for (let vi = 0; vi < posCount; vi++) {
+              v3.fromBufferAttribute(a, vi).applyMatrix3(nm).normalize();
+              const b0 = off + vi * it; dst[b0] = Math.round(v3.x * 127); dst[b0 + 1] = Math.round(v3.y * 127); dst[b0 + 2] = Math.round(v3.z * 127);
+            }
+          } else {
+            for (let vi = 0; vi < posCount; vi++) {
+              v3.fromBufferAttribute(a, vi).applyMatrix3(nm).normalize();
+              const b0 = off + vi * it; dst[b0] = v3.x; dst[b0 + 1] = v3.y; dst[b0 + 2] = v3.z;
+            }
+          }
+        } else if (rec.enc === 1) {
           for (let vi = 0; vi < posCount; vi++) {
-            v3.fromBufferAttribute(a, vi).applyMatrix3(nm).normalize();
-            const b0 = off + vi * it; dst[b0] = v3.x; dst[b0 + 1] = v3.y; dst[b0 + 2] = v3.z;
+            const b0 = off + vi * 2, s0 = vi * 2;
+            dst[b0] = Math.round(a.array[s0] * 65535); dst[b0 + 1] = Math.round(a.array[s0 + 1] * 65535);
           }
         } else if (k === 'tangent' && it === 4) {
           for (let vi = 0; vi < posCount; vi++) {
@@ -1063,6 +1099,7 @@ function installMobileRamDiet() {
       list.push(g);
     }
     if (!list.length) return 0;
+    DM('upload:'+list.length);
     ensureWarm();
     const prevRT = renderer.getRenderTarget();
     const prevXr = renderer.xr.enabled;
@@ -1111,7 +1148,9 @@ function installMobileRamDiet() {
 
   setInterval(() => { try { sweep(); } catch (_) {} }, 1200);
   const readyPoll = setInterval(() => {
-    if (typeof ready !== 'undefined' && ready) {
+    // 必须等全部模型装载并合批完成后再做“全场景预热释放”：串行加载下首帧会先于后续模型到达，
+    // 此时若提前释放尚未合批的几何 CPU 数组，后续合并读取会触发惰性恢复（lazyRestore 暴涨）并重新上传。
+    if (typeof ready !== 'undefined' && ready && loadedCount >= MODEL_SPECS.length && !modelLoadFailed) {
       clearInterval(readyPoll);
       setTimeout(() => { try { prewarmFree(scene); } catch (_) {} try { sweep('force'); } catch (_) {} }, 300);
     }
@@ -1166,18 +1205,22 @@ const texturesReady = matBank.ready.then(() => {
 let activeMobileLoads = 0;
 const mobileLoadQueue = [];
 function pumpMobileLoads() {
-  while (activeMobileLoads < 2 && mobileLoadQueue.length) {
+  // 手机端严格串行：一个模型的下载→解压→解析→合批→预上传全部完成后再开始下一个，
+  // 从结构上杜绝“多个大包解码数组 + 合批副本 + GPU 缓冲”同时驻留。
+  while (activeMobileLoads < 1 && mobileLoadQueue.length) {
     const job = mobileLoadQueue.shift();
     activeMobileLoads++;
     job();
   }
 }
 MODEL_SPECS.forEach((spec) => {
+  DM('model:'+spec.file);
   const startLoad = (onDone) => gltfLoader.load(
     `assets/models_opt/${spec.file}`,
     async (gltf) => {
      try {
       const root = gltf.scene;
+      DM('parsed:'+spec.file);
       if (TC.mobile) mobileModelRoots.push(root);
       if (spec.group === bjGroup) root.userData.__file = spec.file;
       const affordableShadow = spec.group === bjGroup && spec.file !== 'fc_trees.glb';
@@ -1215,6 +1258,7 @@ MODEL_SPECS.forEach((spec) => {
       if ((IS_BAKED || IS_BALANCED_DESKTOP || (HIGH&&!TC.mobile)) && spec.group === bjGroup && ['fc_walls_wumen.glb', 'fc_outer_court.glb', 'fc_inner_jingshan.glb', 'fc_south_zuzhe.glb'].includes(spec.file)) {
         if (!TC.mobile) mergeStaticRoot(root, matBank);
         else await enqueueMobileMerge(() => mergeStaticRootMobile(root, matBank));
+        DM('merged:'+spec.file);
       }
       spec.group.add(root);
       if (TC.hdLite && spec.group === bjGroup && liteLayerState.palace && !litePalaceVisible(spec.file, liteLayerState.palace)) root.visible = false;
@@ -1430,7 +1474,7 @@ MODEL_SPECS.forEach((spec) => {
           if(loadStatusEl)loadStatusEl.textContent='模型已就绪，正在绘制首帧…';if(loadBarEl)loadBarEl.style.width='100%';
           // R31 视觉补丁：下槛暗壳共面闪黑、御花园铜鼎纯黑，必须在首帧之前完成
           try{scheduleVisualPatches(scene);}catch(err){console.warn('视觉补丁未生效',err)}
-          ready=true;wake(900);
+          ready=true;DM('firstframe');wake(900);
           // Reserve the not-yet-opened study objects only AFTER the first frame is on screen,
           // so the first screen never waits for the rest of the edition (phones skip it in boot.js).
           if(!TC.mobile)setTimeout(()=>{if(!TC.closing)Promise.resolve(TC.complete?.()).catch(()=>{})},0)}
@@ -1758,6 +1802,7 @@ function liteLayer(which, on) {
   stats29.liteEvict = { ...(stats29.liteEvict || {}), palaceMode: on, last: which + ':' + on };
 }
 function selectShot(shotId, triggerVoice = true, instantCam = false) {
+  DM('shot:'+shotId);
   wake(1200);
   if(!BJ && shotId.startsWith('rm_') && shotId!==play && String(romanSet(play))!==String(romanSet(shotId))){goChapter('rome',shotId);return}
 

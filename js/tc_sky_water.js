@@ -171,7 +171,9 @@ export function createCinemaSkyAndEnvironment(renderer, scene, bjGroup, rmGroup,
   }
 
   let photoSky=null;
-  const daylightReady=(TC.hdLite||!TC.files.sky) ? Promise.resolve() : TC.register(TC.files.sky).then(()=>
+  // 手机端一律跳过 HDR 天空：20.7MB 文件解码成 Float32 约 134MB，再转 HalfFloat 常驻 64MB，
+  // 是加载期与常驻里最容易被去掉的一大块；改用与 baked-hd lite 相同的程序化天空，观感一致。
+  const daylightReady=(TC.hdLite||TC.mobile||!TC.files.sky) ? Promise.resolve() : TC.register(TC.files.sky).then(()=>
     new RGBELoader().loadAsync('assets/textures/kloofendal_48d.hdr').then(tex=>{
       tex.wrapS=THREE.RepeatWrapping;
       photoSky=tex;

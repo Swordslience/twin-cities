@@ -184,15 +184,18 @@ window.TCMobStep=function(why){
  if(!mobile||window.TC?.closing)return false;
  if(!mobLSOk){renderMobSafeCard(why||'nols');return true}
  const curTier=selected,curRung=mobRungOf(selected,q),prev=mobReadLedger();
- const next=mobNextTarget(curTier,curRung),chain=(prev&&typeof prev.chain==='number'?prev.chain:0)+1;
+ const chain=(prev&&typeof prev.chain==='number'?prev.chain:0)+1;
  window.__TC_CHOOSE__=true;TCGuard.hold&&TCGuard.hold();
- if(next.tier==='static'||chain>=4){
+ // 连续自动跳档＝连续崩溃，Safari 累加几次后就不再加载、直接显示「此网页重复出现问题」黑页，
+ // 用户反而到不了能用的档位。所以同一次访问只自动跳一次，且直接落到已知安全的轻量档；
+ // 再失败就停在纯 DOM 保护卡（不建 WebGL 上下文），由用户自己点按选择。
+ if(chain>=2||curTier==='fast'){
   mobWriteLedger({tier:curTier,rung:curRung,state:'static',t0:Date.now(),chain});
   renderMobSafeCard(why||'ladder-end');return true;
  }
- mobWriteLedger({tier:next.tier,rung:next.rung,state:'nav',t0:Date.now(),chain});
+ mobWriteLedger({tier:'fast',rung:0,state:'nav',t0:Date.now(),chain});
  TCGuard.redirecting=true;
- try{location.replace(mobUrlFor(next.params))}catch(_){renderMobSafeCard('nav-fail')}
+ try{location.replace(mobUrlFor({quality:'fast'}))}catch(_){renderMobSafeCard('nav-fail')}
  return true;
 };
 window.TCMobMarkOk=function(){
@@ -327,7 +330,9 @@ async function chunks(id){
   if(data.byteLength!==g.bytes)throw Error('分包不完整 '+id);
   // Logical content integrity: the map key is the first 20 hex chars of SHA-256(raw payload).
   // Also check the reconstructed bytes on file:// when SubtleCrypto is available.
-  if(!window.TC_SKIP_PAYLOAD_HASH){
+  // 手机端跳过整包 SHA-256：每一片在 chunkPart 里已经用 TCGuard.fetchBin(expectedHash) 逐片校验过，
+  // 整包再算一次只会多一份完整拷贝并占用主线程（最大一个 GLB 约 26.8MB），对完整性没有新增保障。
+  if(!window.TC_SKIP_PAYLOAD_HASH&&!mobile){
    const h=await digest20(data);
    if(h&&h!==id)throw Error('资源校验失败 '+id);
   }

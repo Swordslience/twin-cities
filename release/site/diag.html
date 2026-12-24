@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>双城纪 · 手机内存取证报告</title>
+<style>
+  :root{color-scheme:dark}
+  body{margin:0;background:#0c1512;color:#e8e2d4;font:14px/1.7 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+  .wrap{max-width:760px;margin:0 auto;padding:20px 16px 60px}
+  h1{font-size:19px;margin:6px 0 4px;color:#f5e9cf}
+  .sub{color:#8f9b93;font-size:12px;margin-bottom:16px}
+  h2{font-size:15px;margin:22px 0 8px;color:#d9b469;border-left:3px solid #d9b469;padding-left:8px}
+  .card{background:#131f1b;border:1px solid #24352e;border-radius:10px;padding:12px}
+  .kv{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:#a9b6ae}
+  .kv b{color:#f0e6d2;font-weight:600}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th,td{padding:4px 6px;text-align:right;border-bottom:1px solid #1d2b25;white-space:nowrap}
+  th:first-child,td:first-child{text-align:left}
+  th{color:#8f9b93;font-weight:500;position:sticky;top:0;background:#131f1b}
+  .death{color:#ff9a76;font-weight:700}
+  .ok{color:#7fd6a3}
+  .scroll{max-height:52vh;overflow:auto;margin-top:6px}
+  button{background:#2c4a44;color:#fff6df;border:0;border-radius:8px;padding:9px 14px;font-size:13px;margin:14px 8px 0 0}
+  code{font-size:11px;color:#9fb3a9}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>手机内存取证报告</h1>
+  <div class="sub">数据来自本轮与上一轮页面写下的 localStorage 检查点（WebContent 被系统杀掉也不丢）</div>
+
+  <div class="card" id="info">读取中…</div>
+
+  <h2>上一轮：最后停在哪个阶段</h2>
+  <div class="card" id="prev">—</div>
+
+  <h2>本轮检查点（时间 / 显存 / 纹理 / JS堆）</h2>
+  <div class="card"><div class="scroll"><table id="run"><thead><tr><th>阶段</th><th>ms</th><th>VBO</th><th>纹MB</th><th>堆MB</th></tr></thead><tbody></tbody></table></div></div>
+
+  <h2>护栏账本</h2>
+  <div class="card" id="guard">—</div>
+
+  <button onclick="location.reload()">刷新</button>
+  <button id="clear">清空取证数据</button>
+</div>
+<script>
+const J = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (_) { return null; } };
+const esc = s => String(s == null ? '' : s).replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]));
+
+const info = J('tc_diag_info');
+document.getElementById('info').innerHTML = info
+  ? `<div class="kv"><span>设备 <b>${esc((info.ua || '').slice(0, 60))}</b></span><span>DPR <b>${info.dpr}</b></span><span>视口 <b>${info.vw}×${info.vh}</b></span><span>打开于 <b>${new Date(info.at).toLocaleString()}</b></span></div>`
+  : '没有取证记录。请先用带 <code>?diag=1</code> 的地址打开一次章节页。';
+
+const prev = J('tc_diag_prev');
+const prevBox = document.getElementById('prev');
+if (prev && prev.length) {
+  const last = prev[prev.length - 1];
+  const closed = last.s === 'exit' || last.s === 'ok';
+  prevBox.innerHTML = `<div class="kv"><span>最后一条 <b class="${closed ? 'ok' : 'death'}">${esc(last.s)}</b></span>`
+    + `<span>发生在 <b>${last.t} ms</b></span><span>VBO <b>${last.v} MB</b></span><span>纹理 <b>${last.x} MB</b></span>`
+    + `<span>JS堆 <b>${last.h == null ? '不可读' : last.h + ' MB'}</b></span></div>`
+    + `<div style="margin-top:6px;color:${closed ? '#7fd6a3' : '#ff9a76'}">${closed ? '上一轮正常结束（不是被系统杀掉）' : '上一轮没有写 exit：大概率被系统杀掉，上面这条就是死亡阶段'}</div>`
+    + `<div style="margin-top:8px" class="kv">${prev.slice(-6).map(e => `<span>${esc(e.s)}<b>@${e.t}ms</b></span>`).join('')}</div>`;
+} else prevBox.textContent = '还没有上一轮记录。';
+
+const run = J('tc_diag_run') || [];
+const beat = J('tc_diag_beat');
+const tb = document.querySelector('#run tbody');
+tb.innerHTML = run.slice(-140).map(e => `<tr><td>${esc(e.s)}</td><td>${e.t}</td><td>${e.v}</td><td>${e.x}</td><td>${e.h == null ? '-' : e.h}</td></tr>`).join('');
+if (beat) tb.innerHTML += `<tr><td>（最新心跳 ${esc(beat.s)}）</td><td>${beat.t}</td><td>${beat.v}</td><td>${beat.x}</td><td>${beat.h == null ? '-' : beat.h}</td></tr>`;
+
+const g = J('tc_mob_guard_v2');
+document.getElementById('guard').innerHTML = g
+  ? `<div class="kv"><span>档位 <b>${esc(g.tier)}</b></span><span>rung <b>${g.rung}</b></span><span>状态 <b>${esc(g.state)}</b></span><span>连续跳档 <b>${g.chain}</b></span></div>`
+  : '无（未触发护栏，或 localStorage 不可用）';
+
+document.getElementById('clear').onclick = () => {
+  ['tc_diag_run', 'tc_diag_prev', 'tc_diag_beat', 'tc_diag_info'].forEach(k => localStorage.removeItem(k));
+  location.reload();
+};
+</script>
+</body>
+</html>
