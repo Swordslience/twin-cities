@@ -8,7 +8,7 @@ const {SHOTS}=await import(pathToFileURL(src+'/data/twin_cities_lore.js'))
 write('shared/chapters.js','window.CHAPTERS='+JSON.stringify(SHOTS.filter(s=>['beijing','rome'].includes(s.mode)).map(({mode,id,label,title,sub})=>({mode,id,label,title,sub})))+';')
 write('shared/cinema.css',read(src+'/css/cinema.css')+'\n'+read('stage.css'))
 write('shared/index.js','window.TC_INDEX='+JSON.stringify((()=>{const c=JSON.parse(read('files.json'));for(const k of Object.keys(c.uploads))if(/-balanced$/.test(k))delete c.uploads[k];return c})())+';');
-write('shared/boot.js',read('boot.js'))
+write('shared/boot.js',read('gunzip.js')+'\n'+read('boot.js'))
 const sha=f=>createHash('sha256').update(fs.readFileSync(path.join(out,f))).digest('hex');
 const hashes=Object.fromEntries(['shared/index.js','shared/boot.js','shared/stage.js'].map(f=>[f,sha(f)]));
 const phone='<style>'+read('mobile.css')+'</style><script>'+read('mobile.js')+'</script>';
@@ -19,7 +19,7 @@ for(const [city,label] of [['beijing','北京篇'],['rome','古罗马篇']]){
  .replace('<script type="module" src="js/tc_app.js"></script>',`
  <nav id="tour" aria-label="视角选择"><button id="view-prev" aria-label="上一处">‹</button><button id="section-name"></button><button id="show-views" title="打开机位目录">选择视角</button><small id="view-index"></small><button id="view-next" aria-label="下一处">›</button></nav>
  <dialog id="catalog"><article><header><b>选择视角</b><button id="atlas-button">切换图览 ↗</button><button id="catalog-close">关闭 ×</button></header><div class="sections"></div><div class="locations"></div></article></dialog>
- ${city==='beijing'?phone:''}<script>${guard}</script>`)
+ ${phone}<script>${guard}</script>`)
  write(city+'/index.html',t.replace('initial-scale=1.0','initial-scale=1.0, viewport-fit=cover').replace('shared/cinema.css','shared/cinema.css?v='+sha('shared/cinema.css')))
 }
 

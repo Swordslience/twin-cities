@@ -48,11 +48,23 @@ const IS_BALANCED_DESKTOP = IS_BALANCED && !TC.mobile;
 
 // ---------- 2. WEBGL2 RENDERER, SCENE, CAMERA & CONTROLS ----------
 const canvas = document.getElementById('cinema-canvas');
-const renderer = new THREE.WebGLRenderer({
-  canvas,
-  antialias: !IS_FAST&&!TC.mobile&&!TC.hdLite,
-  powerPreference: IS_FAST ? 'low-power' : 'high-performance',
-});
+function createWebGLRenderer(){
+  try{
+    return new THREE.WebGLRenderer({
+      canvas,
+      antialias: !IS_FAST&&!TC.mobile&&!TC.hdLite,
+      powerPreference: IS_FAST ? 'low-power' : 'high-performance',
+    });
+  }catch(err){
+    // 部分安卓 WebView / 微信内置浏览器对 powerPreference 或高性能上下文分配较严，降级参数重试一次。
+    console.warn('WebGLRenderer 首次创建失败，尝试兼容参数：', err && err.message);
+    return new THREE.WebGLRenderer({
+      canvas, antialias: false, powerPreference: 'default', failIfMajorPerformanceCaveat: false,
+      depth: true, stencil: true, preserveDrawingBuffer: false,
+    });
+  }
+}
+const renderer = createWebGLRenderer();
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
@@ -975,7 +987,7 @@ function playShotAudio(url) {
     audioPlayer.currentTime = 0;
     audioPlayer.play().catch(e=>{
       if(TC.mobile&&e.name!=='AbortError'&&isVoiceEnabled){
-        isVoiceEnabled=false;updateAudioBtn();TCPhone.tip('浏览器未允许播放，请再点一次配音。')
+        isVoiceEnabled=false;updateAudioBtn();window.TCPhone?window.TCPhone.tip('浏览器未允许播放，请再点一次配音。'):0
       }
     });
   } catch (_) {}
@@ -1277,7 +1289,7 @@ btnAudio?.addEventListener('click', async () => {
   if(TC.mobile&&!isVoiceEnabled){
     btnAudio.disabled=true;btnAudio.textContent='正在准备配音…';
     try{await TC.enableAudio()}catch{
-      TCPhone.tip('配音暂不可用，三维场景可继续浏览。');updateAudioBtn();return
+      window.TCPhone?window.TCPhone.tip('配音暂不可用，三维场景可继续浏览。'):0;updateAudioBtn();return
     }finally{btnAudio.disabled=false}
   }
   isVoiceEnabled = !isVoiceEnabled;
@@ -1299,7 +1311,8 @@ if (btnQuality) {
   btnQuality.addEventListener('click', () => {
     if(TC.fixed)return;
     const current = TC.tier || QUALITY_TIER;
-    const choices=tierOrder.filter(t=>TC.choices().includes(t));
+    let choices=tierOrder.filter(t=>TC.choices().includes(t));
+    if(TC.mobile&&choices.length>1)choices=choices.filter(t=>t!=='ultra');
     if(choices.length<=1){btnQuality.textContent='离线 · '+(tierLabels[current] || tierLabels[QUALITY_TIER]);return}
     const at = choices.indexOf(current);
     const next=choices[(at < 0 ? 0 : at + 1) % choices.length];
@@ -1500,7 +1513,7 @@ document.getElementById('show-panels').addEventListener('click',()=>cleanView(fa
 
 const btnFullscreen = document.getElementById('btn-fullscreen');
 function syncFullscreenBtn() {
-  const isFs = TC.mobile?TCPhone.active():!!(document.fullscreenElement || document.webkitFullscreenElement);
+  const isFs = (TC.mobile&&window.TCPhone)?TCPhone.active():!!(document.fullscreenElement || document.webkitFullscreenElement);
   document.body.classList.toggle('is-fullscreen', isFs);
   if (btnFullscreen) {
     btnFullscreen.textContent = isFs ? '✕ 退出全屏' : TC.mobile?'全屏横屏':'⛶ 全屏';
@@ -1509,8 +1522,8 @@ function syncFullscreenBtn() {
   applyViewportScale();
 }
 function toggleFullscreen() {
-  if(TC.mobile){TCPhone.toggle();return}
-  const isFs = TC.mobile?TCPhone.active():!!(document.fullscreenElement || document.webkitFullscreenElement);
+  if(TC.mobile&&window.TCPhone){TCPhone.toggle();return}
+  const isFs = (TC.mobile&&window.TCPhone)?TCPhone.active():!!(document.fullscreenElement || document.webkitFullscreenElement);
   if (!isFs) {
     const el = document.documentElement;
     const req = el.requestFullscreen || el.webkitRequestFullscreen;

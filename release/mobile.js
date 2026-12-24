@@ -1,10 +1,21 @@
-// Inlined on the portal and Beijing routes. Do not require a network module to offer fullscreen.
+// Inlined on the portal and both chapter routes. Do not require a network module to offer fullscreen.
 (()=>{
+ const ua=navigator.userAgent||'';
  const touch=navigator.maxTouchPoints>0||matchMedia('(pointer: coarse)').matches;
- const mobile=touch&&Math.min(innerWidth,innerHeight)<=600||/iPhone|iPod|Android.*Mobile/i.test(navigator.userAgent);
- // Shared by the classroom cache and the chapter. No extra network probe.
+ const coarse=typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches;
+ const ios=/iPhone|iPod|iPad/i.test(ua)||(/Macintosh/i.test(ua)&&((navigator.maxTouchPoints||0)>1||coarse));
+ const shortSide=Math.min(screen.width||innerWidth,screen.height||innerHeight);
+ // 安卓覆盖所有手机/平板（很多国产浏览器和平板 UA 不带 Mobile）；
+ // 但大屏安卓教学一体机（短边 CSS 尺寸 ≥1000，如 1080p 希沃）不按手机处理，保护教室触控大屏画质。
+ const android=/Android/i.test(ua)&&shortSide<1000;
+ const otherTouch=touch&&matchMedia('(pointer: coarse)').matches&&shortSide<=900;
+ const qp=new URLSearchParams(location.search);
+ const mobile=qp.get('desktop')==='1'||qp.get('mobile')==='0'?false:qp.get('mobile')==='1'?true:(ios||android||otherTouch);
+ window.TCIsMobile=()=>mobile;
+ window.__TC_IS_MOBILE=mobile;
+ // Shared by the classroom cache and the chapter. No extra network probe on phones or whiteboards.
  window.TCDesktopBaked=false;
- if(!mobile && !/iPad|Android/i.test(navigator.userAgent) && !((navigator.maxTouchPoints||0)>1 && /Macintosh/.test(navigator.userAgent))
+ if(!mobile && !/iPad|Android/i.test(ua) && !((navigator.maxTouchPoints||0)>1 && /Macintosh/.test(ua))
     && navigator.hardwareConcurrency>4 && (!navigator.deviceMemory||navigator.deviceMemory>=8)){
    let probe;
    try{
@@ -70,6 +81,12 @@
  for(const name of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(name,sync);
  addEventListener('resize',()=>{if(innerWidth>innerHeight)toast.hidden=true});
  addEventListener('pagehide',()=>{if(locked)try{screen.orientation.unlock()}catch{}});
+ // iOS 双指在画布上捏合时阻止页面整体缩放，避免三维画面被手势放大跑位。
+ const cv=document.getElementById('cinema-canvas');
+ if(cv){
+  const stopGesture=e=>{if(e.target===cv||cv.contains(e.target))e.preventDefault()};
+  for(const t of ['gesturestart','gesturechange'])document.addEventListener(t,stopGesture,{passive:false});
+ }
  if(host){
   document.addEventListener('click',e=>{
     const a=e.target.closest('a[href]');if(!a)return;
@@ -100,9 +117,26 @@
   })
  }
  sync();
- // Prompt once per tab. The toolbar remains available after dismissal.
  const key='twin17-phone:'+new URL(chapter?'../':'./',location.href).pathname;
  try{if(sessionStorage.getItem(key))return}catch{}
+ if(!portal){
+  // 章节页：不再用模态框盖住画质选择；首帧渲染完成后再给一次不打断操作的轻提示。
+  if(full())return;
+  const ov=document.getElementById('loading-overlay');
+  const checkReady=()=>{
+   if(window.__TWIN_CITIES__?.inspect?.().ready||ov?.classList.contains('hidden')){
+    clearInterval(poll);try{mo.disconnect()}catch{}
+    if(innerHeight>innerWidth){
+     try{sessionStorage.setItem(key,'1')}catch{}
+     setTimeout(()=>tip(chapter?'横过手机，中轴全景看得更全':'横过手机，斗兽场与全城看得更全'),1600)
+    }
+   }
+  };
+  const poll=setInterval(checkReady,1200),mo=ov?new MutationObserver(checkReady):{disconnect(){},observe(){}};
+  if(ov)mo.observe(ov,{attributes:true,attributeFilter:['class']});
+  setTimeout(()=>{clearInterval(poll);try{mo.disconnect()}catch{}},300000);
+  return
+ }
  if(full())return;
  const dlg=document.createElement('dialog');dlg.id='tc-phone';dlg.setAttribute('aria-labelledby','phone-title');
  dlg.innerHTML=`<button id="phone-x" aria-label="关闭">×</button>

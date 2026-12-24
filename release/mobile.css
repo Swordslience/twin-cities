@@ -5,7 +5,7 @@
 #tc-phone #phone-x{position:absolute;right:6px;top:4px;font-size:25px;width:44px;height:44px;padding:0;color:#49625a}
 #tc-phone #phone-go{color:#fff4de;background:#194d45;font-weight:600;letter-spacing:.08em}#tc-phone #phone-skip{font-size:14px}
 #phone-mode{width:auto;border:1px solid #bac6c0;font-size:14px;margin-right:10px;padding:7px}
-#phone-tip{position:fixed;z-index:2147483647;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;text-align:center;background:#122d28f5;color:#fff2d9;border-radius:14px;padding:11px 16px;font:14px/1.5 "Microsoft YaHei",sans-serif;pointer-events:none}
+#phone-tip{position:fixed;z-index:2147483647;top:calc(env(safe-area-inset-top,0px) + 64px);left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;text-align:center;background:#122d28f5;color:#fff2d9;border-radius:14px;padding:11px 16px;font:14px/1.5 "Microsoft YaHei",sans-serif;pointer-events:none}
 .phone #phone-tip[hidden]{display:none}
 .phone.stage-open,.phone.stage-open body{overflow:hidden;height:100%}.phone.stage-open main{display:none}
 #beijing-screen{position:fixed;inset:0;width:100%;height:100%;border:0;background:#142622;z-index:2147483645}
@@ -17,3 +17,13 @@
 .phone .cover b{height:28px;width:28px;font-size:15px}.phone .cover .top{font-size:10px;top:8px}
 .phone main .heading select{padding:7px 5px}.phone .heading #phone-mode{font-size:12px;min-height:37px;padding:5px}}
 
+
+/* R32 mobile: 防下拉刷新、防 iOS 输入框自动放大、选画质与窄屏/横屏适配 */
+html.phone,html.phone body{overscroll-behavior:none;-webkit-text-size-adjust:100%}
+html.phone #cinema-canvas{touch-action:none}
+.phone #ai-input,.phone #ai-drawer input{font-size:16px}
+.phone #loading-overlay{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.phone .tc-choose{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.phone .tc-card{touch-action:manipulation}
+@media(max-width:760px){.phone .tc-choose .tc-lead{font-size:13px;line-height:1.6;margin-bottom:14px}.phone .tc-grid{gap:10px}.phone .tc-card h3{font-size:18px}.phone .tc-note{font-size:11px}}
+@media(max-height:520px) and (orientation:landscape){.phone .tc-choose{width:min(97vw,1180px);padding:8px 2px;max-height:100dvh}.phone .tc-choose h2{font-size:20px;margin-bottom:4px}.phone .tc-kicker{margin-bottom:4px;font-size:11px}.phone .tc-choose .tc-lead{display:none}.phone .tc-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px}.phone .tc-grid:has(> :nth-child(4)){grid-template-columns:repeat(2,minmax(0,1fr))!important}.phone .tc-card p{display:none}.phone .tc-card{min-height:0;padding:10px;gap:5px}.phone .tc-card h3{font-size:16px}.phone .tc-meta{padding-top:6px;font-size:11px}.phone .tc-foot{margin:8px 0 4px;font-size:12px}.phone .tc-note{display:none}}

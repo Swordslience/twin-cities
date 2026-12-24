@@ -1,6 +1,6 @@
 (async()=>{'use strict';TCGuard.booting=true;
 const $=id=>document.getElementById(id),q=new URLSearchParams(location.search),city=document.body.dataset.chapter,bj=city==='beijing';
-const mobile=bj&&!!window.TCPhone;
+const mobile=window.TCIsMobile?window.TCIsMobile():/iPhone|iPod|iPad|Android/i.test(navigator.userAgent)||((navigator.maxTouchPoints||0)>1&&/Macintosh/i.test(navigator.userAgent));
 // R29.2: 站内只保留 最高画质 / 贴图模式（高清版） / 贴图模式 / 轻量模式 四档；均衡档暂时下线。
 const hdAvailable=bj&&!mobile&&!!TC_INDEX.uploads['beijing-baked-hd'];
 const editionKey=t=>city+'-'+t;
@@ -98,18 +98,23 @@ function choose(offlineEmpty){
  `;
  const wrap=document.createElement('div');wrap.className='tc-choose';wrap.append(style);
  const label=bj?'北京篇 · 紫禁城中轴':'古罗马篇 · 永恒之城';
- const order=(bj?['ultra','baked-hd','baked','fast']:['ultra','fast']).filter(t=>known.includes(t));
- const lead=offlineEmpty?'当前离线，本机还没有缓存任何画质。可以联网后刷新重新进入，或者现在先去「课前缓存」把需要的档位下载下来。':offline?'当前离线：只有标着「已缓存」的档位可以离线打开；未缓存的档位需要先联网或做课前缓存。':`${known.length} 档进入后随时能在场景右上角切换。独显电脑需要更多细节可选「贴图模式（高清版）」；手机、核显和老旧电脑优先选「贴图模式」；想离线上课的话，可以先到首页做一次「课前缓存」。`;
+ const order=(bj?(mobile?['baked','fast','ultra']:['ultra','baked-hd','baked','fast']):['ultra','fast']).filter(t=>known.includes(t));
+ const lead=offlineEmpty?'当前离线，本机还没有缓存任何画质。可以联网后刷新重新进入，或者现在先去「课前缓存」把需要的档位下载下来。':offline?'当前离线：只有标着「已缓存」的档位可以离线打开；未缓存的档位需要先联网或做课前缓存。':(mobile&&bj?'手机端推荐先选「贴图模式」（画面细腻、约 142 MB）或「轻量模式」（约 21 MB、打开最快最稳）。单指拖动旋转、两指捏合缩放；「最高画质」在手机上容易因内存不足闪退。':`${known.length} 档进入后随时能在场景右上角切换。独显电脑需要更多细节可选「贴图模式（高清版）」；手机、核显和老旧电脑优先选「贴图模式」；想离线上课的话，可以先到首页做一次「课前缓存」。`);
  const intro=document.createElement('div');
  intro.innerHTML=`<div class="tc-kicker">双城纪 · ${label}</div><h2>先选一档画质再进入</h2><p class="tc-lead">${lead}</p>`;
  const grid=document.createElement('div');grid.className='tc-grid';
  for(const t of order){
   const info=TIERS[t];
   const mb=tierMB(t),cached=have.has(t);
-  const b=document.createElement('button');b.type='button';b.className='tc-card'+(t==='ultra'?' tc-main':t==='baked-hd'||t==='baked'?' tc-baked-main':'');b.dataset.tier=t;
-  const badge=t==='ultra'?'桌面顶配 · 高精度模型':t==='baked-hd'?'电脑 · 原尺寸浮雕':t==='baked'?'低配高清 · 主推':'最轻最快';
-  b.innerHTML=`<span class="tc-badge">${info.icon} ${badge}</span><h3>${info.name}</h3><span class="tc-tag">${info.tag}</span><p>${info.desc}</p><span class="tc-meta"><span>三维资源分片约 ${mb} MB${cached?' · <b>已缓存</b>':''}</span><span class="tc-go">选这一档 →</span></span>`;
-  b.onclick=()=>{const u=new URL(location.href);u.searchParams.set('quality',t);location.replace(u)};
+  const mainCard=(mobile&&bj)?t==='baked':t==='ultra';
+  const b=document.createElement('button');b.type='button';b.className='tc-card'+(mainCard?' tc-main':t==='baked-hd'||t==='baked'?' tc-baked-main':'');b.dataset.tier=t;
+  const badge=(mobile&&t==='ultra')?'桌面顶配 · 手机慎选':(mobile&&t==='baked')?'手机主推 · 画质细腻':t==='ultra'?'桌面顶配 · 高精度模型':t==='baked-hd'?'电脑 · 原尺寸浮雕':t==='baked'?'低配高清 · 主推':'最轻最快';
+  const tagText=(mobile&&t==='ultra')?'手机慎选 · 内存小易闪退':info.tag;
+  b.innerHTML=`<span class="tc-badge">${info.icon} ${badge}</span><h3>${info.name}</h3><span class="tc-tag">${tagText}</span><p>${info.desc}</p><span class="tc-meta"><span>三维资源分片约 ${mb} MB${cached?' · <b>已缓存</b>':''}</span><span class="tc-go">选这一档 →</span></span>`;
+  b.onclick=()=>{
+   if(mobile&&t==='ultra'&&!b.dataset.confirm){b.dataset.confirm='1';const go=b.querySelector('.tc-go');if(go)go.textContent='再点一次确认（手机易闪退）';b.style.borderColor='#e08a5a';setTimeout(()=>{delete b.dataset.confirm;b.style.borderColor='';if(go)go.textContent='选这一档 →'},6000);return}
+   const u=new URL(location.href);u.searchParams.set('quality',t);location.replace(u)
+  };
   grid.append(b);
  }
  const foot=document.createElement('div');foot.className='tc-foot';
@@ -131,11 +136,11 @@ if(!fixed&&!navigator.onLine&&location.protocol!=='file:'){
 const codecOf=g=>g&&(g.codec||(g.gzip?'gzip':'raw'));
 const files=TC_INDEX.uploads[editionKey(selected)];
 const startGroups=files.start;
-if((typeof window.DecompressionStream!=='function')||(typeof fetch!=='function')){
+// 纯 JS gunzip（TCGunzipSync）已内联进本脚本：没有 DecompressionStream 的旧 iOS / 安卓 WebView 同样加载三维，不再退回图览。
+if(typeof fetch!=='function'&&location.protocol!=='file:'){
  const ids=[...files.start.map(g=>g.id),...Object.values(files.base),...Object.values(files.near),files.sky?.id].filter(Boolean);
- const needsGzip=ids.some(id=>TC_INDEX.map[id]&&codecOf(TC_INDEX.map[id])==='gzip');
  const needsBin=ids.some(id=>TC_INDEX.map[id]&&TC_INDEX.map[id].parts.some(p=>/\.bin$/i.test(String(p[0]))));
- if((typeof window.DecompressionStream!=='function'&&needsGzip)||(typeof fetch!=='function'&&needsBin&&location.protocol!=='file:')){can=false;fallback();return}
+ if(needsBin){can=false;fallback();return}
 }
 const init=q.get('shot');
 $('loading-overlay').style.backgroundImage="linear-gradient(#07191895,#061915cc),url('../atlas/view/"+poster+".webp')";
@@ -177,7 +182,7 @@ async function chunkPart(path,size,lk,expectedHash,decoded){
 // raw buffers at once. Small texture/audio groups are not delayed by this gate.
 let bigInflate=0;const bigWait=[];
 async function limitInflate(run){
- while(bigInflate>=2)await new Promise(done=>bigWait.push(done));
+ while(bigInflate>=(mobile?1:2))await new Promise(done=>bigWait.push(done));
  bigInflate++;
  try{return await run()}finally{bigInflate--;if(bigWait.length)bigWait.shift()()}
 }
@@ -208,11 +213,23 @@ async function chunks(id){
    // single stored gzip member), the fetched body is already the raw payload; never gunzip twice.
    if(decoded&&total===g.bytes&&packed!==g.bytes){data=await blob.arrayBuffer()}
    else{
-    const run=()=>{
-     if(typeof window.DecompressionStream!=='function')throw Error('浏览器不支持 gzip 解压');
-     return new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+    const hasNative=typeof window.DecompressionStream==='function';
+    const jsGunzip=async()=>{
+     if(typeof window.TCGunzipSync!=='function')throw Error('缺少离线解压组件，请刷新重试');
+     const raw=new Uint8Array(await blob.arrayBuffer());
+     await new Promise(done=>setTimeout(done,0));
+     const out=window.TCGunzipSync(raw);
+     return out.byteOffset===0&&out.byteLength===out.buffer.byteLength?out.buffer:out.slice().buffer;
     };
-    data=await (g.bytes>=8e6?limitInflate(run):run());
+    const run=hasNative?async()=>{
+     try{
+      const out=await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+      if(out.byteLength===g.bytes)return out;
+     }catch(_){}
+     return jsGunzip();
+    }:jsGunzip;
+    data=await (g.bytes>=8e6||!hasNative?limitInflate(run):run());
+    if(!hasNative)await new Promise(done=>setTimeout(done,24));
    }
   }else data=await blob.arrayBuffer();
   if(data.byteLength!==g.bytes)throw Error('分包不完整 '+id);
@@ -238,7 +255,7 @@ function receive(id,i,b64){const dest=parts.get(id);if(!dest)return;
  if(Uint8Array.fromBase64)dest[i]=Uint8Array.fromBase64(b64);
  else{const s=atob(b64),b=new Uint8Array(s.length);for(let j=0;j<s.length;j++)b[j]=s.charCodeAt(j);dest[i]=b}
 }
-const firstFrame=TCGuard.firstFrame,fail=e=>{dead=true;TCGuard.fail(e)};
+const firstFrame=()=>{try{sessionStorage.removeItem('tc_ctx_retry')}catch(_){}TCGuard.firstFrame()},fail=e=>{dead=true;TCGuard.fail(e)};
 const audioPack=mobile&&quality!=='ultra'&&files.start.find(g=>g.items[0]?.[0].startsWith('assets/audio/'));
 let voice;
 function enableAudio(){
@@ -259,6 +276,25 @@ window.TC={rich:isHd,isHd,hdLite,texCap,lowGpu,discreteGpu,gpu:gpuName,complete,
  status:()=>({bytes:received,pending:pending.size})};
 $('cinema-canvas').addEventListener('webglcontextlost',e=>{
  e.preventDefault();if(window.TC.closing)return;
+ if(mobile){
+  // iOS / 安卓切后台、锁屏或显存抖动常触发上下文丢失：优先等 Three.js contextrestored 自动恢复 GPU 资源。
+  let box=document.getElementById('ctx-restore-banner');
+  if(!box){box=document.createElement('div');box.id='ctx-restore-banner';box.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 60px);transform:translateX(-50%);z-index:2147483646;background:#132d28f2;color:#fff1d6;padding:11px 18px;border-radius:12px;font:14px/1.5 system-ui;text-align:center;max-width:92vw;border:1px solid #e8d5a766';document.body.append(box)}
+  box.textContent='画面正在恢复，请保持页面前台稍候几秒…';
+  let restored=false;
+  const done=()=>{if(restored)return;restored=true;box.remove();try{window.dispatchEvent(new Event('resize'))}catch(_){}window.__TWIN_CITIES__?.markShadowDirty?.()};
+  $('cinema-canvas').addEventListener('webglcontextrestored',done,{once:true});
+  setTimeout(()=>{
+   if(restored)return;
+   const cv=document.getElementById('cinema-canvas');
+   const gl=cv&&(cv.getContext('webgl2')||cv.getContext('webgl'));
+   if(gl&&!gl.isContextLost()){done();return}
+   let retried=false;try{retried=sessionStorage.getItem('tc_ctx_retry')==='1';if(!retried)sessionStorage.setItem('tc_ctx_retry','1')}catch(_){}
+   if(!retried){box.textContent='正在自动重新载入场景…';location.reload()}
+   else{box.remove();fail(Error('图形上下文未恢复，请重新载入，或改用轻量模式'))}
+  },12000);
+  return
+ }
  // 高清档遇到驱动重置/显存不足时，自动用低显存兼容参数重载一次（仍保留高清模型与烘焙贴图）。
  if(isHd&&!TC.hdLite){
   try{

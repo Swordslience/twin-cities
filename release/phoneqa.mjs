@@ -9,9 +9,9 @@ const server=http.createServer((req,res)=>{
  if(name===''||name.endsWith('/'))name+='index.html';
  const f=path.resolve(site,name);
  if(!f.startsWith(path.resolve(site)+path.sep)||!fs.existsSync(f)||!fs.statSync(f).isFile()){res.writeHead(404);res.end();return}
- const mime={'.html':'text/html; charset=utf-8','.js':'application/javascript','.css':'text/css','.webp':'image/webp'};
+ const mime={'.html':'text/html; charset=utf-8','.js':'application/javascript','.css':'text/css','.webp':'image/webp','.mp3':'audio/mpeg','.m4a':'audio/mp4','.wav':'audio/wav','.json':'application/json'};
  traffic+=fs.statSync(f).size;if(name.startsWith('packs/'))parts++;
- res.writeHead(200,{'Content-Type':mime[path.extname(name)],'Cache-Control':'no-store'});fs.createReadStream(f).pipe(res)
+ res.writeHead(200,{'Content-Type':(mime[path.extname(name)]||'application/octet-stream'),'Cache-Control':'no-store'});fs.createReadStream(f).pipe(res)
 });
 await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
 const root='http://127.0.0.1:'+server.address().port+'/twin/';
@@ -69,12 +69,12 @@ try{
  await p.setViewportSize(first);await p.waitForTimeout(800);await snap('portrait');
  assert((await inspect()).shot==='sq_monument');
  await p.setViewportSize(side);await p.waitForTimeout(700);await frame.tap('#tools-toggle');await p.waitForTimeout(380);await snap('tools');
- await frame.tap('#btn-audio');await frame.waitForFunction(()=>TC.status().bytes>20000000);await p.waitForTimeout(500);
+ const bytesBeforeAudio=(await inspect()).network.bytes;await frame.tap('#btn-audio');await frame.waitForFunction(b=>TC.status().bytes>b+1000000,bytesBeforeAudio,{timeout:30000});await p.waitForTimeout(500);
  data.voiceBytes=(await inspect()).network.bytes-firstView.network.bytes;
  await frame.tap('#tools-toggle');await frame.tap('#btn-fullscreen');await p.waitForFunction(()=>!document.fullscreenElement);
  data.exit=true;
  await frame.tap('#chapter-cover');await p.waitForSelector('#beijing-screen',{state:'detached'});
- await p.tap('#cache');await p.waitForSelector('#tier');data.defaultTier=await p.inputValue('#tier');assert(data.defaultTier==='ultra');
+ await p.tap('#cache');await p.waitForSelector('#tier');data.defaultTier=await p.inputValue('#tier');assert(['baked','baked-hd'].includes(data.defaultTier));
  await p.tap('#close');console.log('exit',data.exit,data.voiceBytes);
  await setup();
  await p.addInitScript(()=>Object.defineProperty(navigator,'connection',{value:{saveData:true}}));

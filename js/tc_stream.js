@@ -1,4 +1,25 @@
 import * as THREE from '../vendor/three/build/three.module.js';
+
+// Mobile only: GLTFLoader 的几何视图默认共享整块 GLB ArrayBuffer（其中还含未释放的图片字节与 JSON），
+// 拆成独立紧凑数组后，原始大包即可被 GC 回收，降低 iOS Safari  jetsam 闪退概率。
+function detachBuffers(scene){
+ if(!scene||!scene.traverse)return;
+ const seen=new Set();
+ scene.traverse(o=>{
+  const g=o.geometry;if(!g)return;
+  const compact=a=>{
+   if(!a||seen.has(a)||!a.array||a.isInterleavedBufferAttribute)return;
+   seen.add(a);
+   const arr=a.array;
+   if(arr.buffer&&(arr.byteOffset!==0||arr.byteLength!==arr.buffer.byteLength)){
+    try{a.array=arr.slice()}catch(_){}
+   }
+  };
+  for(const k of Object.keys(g.attributes||{}))compact(g.attributes[k]);
+  for(const k of Object.keys(g.morphAttributes||{}))for(const a of g.morphAttributes[k])compact(a);
+  if(g.index)compact(g.index);
+ });
+}
 export function districtStream(loader,wake){
  const {bj,quality,files}=TC,slots=[],errors=[],high=quality==='ultra';
  const approaches={
@@ -11,7 +32,7 @@ export function districtStream(loader,wake){
    const early=bj?null:await TC.read(url,near);
    if(decoding>=(TC.weak?1:2))await new Promise(ok=>waiters.push(ok));
    else decoding++;
-   try{const bytes=early??await TC.read(url,near);return await loader.parseAsync(bytes,'')}
+   try{const bytes=early??await TC.read(url,near);const parsed=await loader.parseAsync(bytes,'');if(TC.mobile)detachBuffers(parsed.scene);return parsed}
    finally{if(waiters.length)waiters.shift()();else decoding--}
  }
  loader.load=(url,ok,progress,no)=>{
