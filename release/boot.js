@@ -24,10 +24,10 @@ const checked=checkEditions().catch(()=>{});window.addEventListener('offline',()
 
 // No automatic tier: a chapter without an explicit, valid quality always opens the three-way chooser.
 const TIERS={
- ultra:{icon:'🏔',name:'最高画质',tag:'电脑 · RTX 3060 以上',desc:'高精度模型与高清贴图，保留走兽、彩画和砖缝细节。体积大、首次载入久一些，建议先做课前缓存。'},
- 'baked-hd':{icon:'🖼',name:'贴图模式（高清版）',tag:'电脑 · 原尺寸浮雕',desc:'保留宫城烘焙贴图，使用高清近景、纪念堂雕塑和实时水面倒影。首次载入较慢，老核显建议先选普通贴图模式。'},
- baked:{icon:'🖼',name:'贴图模式',tag:'低配首选 · 手机 / 核显 / 旧电脑',desc:'把光影与古建细节预烘进高清贴图，保留彩绘、斗拱、石雕层次；不依赖强力显卡，画面接近最高画质，更适合手机和核显。'},
- fast:{icon:'⚡',name:'轻量模式',tag:'旧电脑 / 省流',desc:'只保留必需模型，打开最快，适合老旧设备或临时网络。'}
+ ultra:{icon:'🏔',name:'最高画质',tag:'电脑 · RTX 3060 以上',desc:'高精度模型与高清贴图，保留走兽、彩画和砖缝细节。体积大、首次载入久一些，建议先做课前缓存。手机端不要选，会被系统直接关闭。'},
+ 'baked-hd':{icon:'🖼',name:'贴图模式（高清版）',tag:'电脑 · 原尺寸浮雕',desc:'保留宫城烘焙贴图，使用高清近景、纪念堂雕塑和实时水面倒影。首次载入较慢，老核显建议先选普通贴图模式。手机端不建议选，完整宫城超出手机浏览器内存额度。'},
+ baked:{icon:'🖼',name:'贴图模式',tag:'电脑 · 核显 / 旧电脑推荐',desc:'把光影与古建细节预烘进高清贴图，保留彩绘、斗拱、石雕层次，不依赖强力显卡。适合核显笔记本和旧电脑；手机端不建议选，完整宫城超出手机浏览器内存额度。'},
+ fast:{icon:'📱',name:'手机',tag:'手机端建议选这个',desc:'为手机精简过的三维场景：中轴、主体殿宇和广场都在，能旋转、切机位、看全景，打开最快最稳。台式机和核显笔记本无需选它。'}
 };
 function tierMB(t){
  const f=TC_INDEX.uploads[editionKey(t)];if(!f)return 0;
@@ -100,30 +100,30 @@ function choose(offlineEmpty){
  `;
  const wrap=document.createElement('div');wrap.className='tc-choose';wrap.append(style);
  const label=bj?'北京篇 · 紫禁城中轴':'古罗马篇 · 永恒之城';
- const order=(bj?(mobile?['baked','baked-hd','fast','ultra']:['ultra','baked-hd','baked','fast']):['ultra','fast']).filter(t=>known.includes(t));
- const lead=offlineEmpty?'当前离线，本机还没有缓存任何画质。可以联网后刷新重新进入，或者现在先去「课前缓存」把需要的档位下载下来。':offline?'当前离线：只有标着「已缓存」的档位可以离线打开；未缓存的档位需要先联网或做课前缓存。':(mobile&&bj?'手机推荐先选「贴图模式」（约 142 MB）或「轻量模式」（约 21 MB、最快最稳）；iPhone 11 以上或较新安卓可试「贴图模式（高清版）」（自动启用低显存兼容渲染，若内存不足会自动降贴图或退回普通贴图，不会反复闪退）。「最高画质」在手机上容易内存不足，慎选。':`${known.length} 档进入后随时能在场景右上角切换。独显电脑需要更多细节可选「贴图模式（高清版）」；手机、核显和老旧电脑优先选「贴图模式」；想离线上课的话，可以先到首页做一次「课前缓存」。`);
+ const order=(bj?(mobile?['fast','baked','baked-hd','ultra']:['ultra','baked-hd','baked','fast']):['ultra','fast']).filter(t=>known.includes(t));
+ const lead=offlineEmpty?'当前离线，本机还没有缓存任何画质。可以联网后刷新重新进入，或者现在先去「课前缓存」把需要的档位下载下来。':offline?'当前离线：只有标着「已缓存」的档位可以离线打开；未缓存的档位需要先联网或做课前缓存。':(mobile&&bj?'手机请选「手机」这一档——它是为手机精简过的三维场景，能稳定打开。其余三档都是完整宫城，超出手机浏览器的内存额度，会被 iOS / 安卓反复关闭（也就是「此网页重复出现问题」），请不要在手机上选。':`${known.length} 档进入后随时能在场景右上角切换。独显电脑需要更多细节可选「贴图模式（高清版）」；核显笔记本和老旧电脑优先选「贴图模式」；手机请选「手机」档；想离线上课的话，可以先到首页做一次「课前缓存」。`);
  const intro=document.createElement('div');
- intro.innerHTML=`<div class="tc-kicker">双城纪 · ${label}</div><h2>先选一档画质再进入</h2><p class="tc-lead">${lead}</p>`;
+ intro.innerHTML=`<div class="tc-kicker">双城纪 · ${label}</div><h2>${(mobile&&bj)?'手机上请选「手机」档':'先选一档画质再进入'}</h2><p class="tc-lead">${lead}</p>`;
  const grid=document.createElement('div');grid.className='tc-grid';
  for(const t of order){
   const info=TIERS[t];
   const mb=tierMB(t),cached=have.has(t);
-  const mainCard=(mobile&&bj)?t==='baked':t==='ultra';
+  const mainCard=(mobile&&bj)?t==='fast':t==='ultra';
   const b=document.createElement('button');b.type='button';b.className='tc-card'+(mainCard?' tc-main':t==='baked-hd'||t==='baked'?' tc-baked-main':'');b.dataset.tier=t;
-  const badge=(mobile&&t==='ultra')?'桌面顶配 · 手机慎选':(mobile&&t==='baked')?'手机主推 · 画质细腻':(mobile&&t==='baked-hd')?'进阶画质 · 自动省显存':t==='ultra'?'桌面顶配 · 高精度模型':t==='baked-hd'?'电脑 · 原尺寸浮雕':t==='baked'?'低配高清 · 主推':'最轻最快';
-  const tagText=(mobile&&t==='ultra')?'手机慎选 · 内存小易闪退':(mobile&&t==='baked-hd')?'高清进阶 · 新机/新浏览器更佳':info.tag;
-  const descText=(mobile&&t==='baked-hd')?'保留琉璃瓦釉光、金箔斗拱与铜锈肌理质感，近景特写模型细节更丰富；手机自动启用低显存兼容渲染并精确限制贴图尺寸。':info.desc;
+  const badge=(mobile&&t==='fast')?'手机推荐 · 最稳':(mobile&&t==='baked')?'电脑推荐 · 手机不建议':(mobile&&t==='baked-hd')?'电脑高清 · 手机不建议':(mobile&&t==='ultra')?'桌面顶配 · 手机不建议':t==='ultra'?'桌面顶配 · 高精度模型':t==='baked-hd'?'电脑 · 原尺寸浮雕':t==='baked'?'低配高清 · 主推':'最轻最快';
+  const tagText=(mobile&&t==='fast')?'手机端建议选这个':(mobile&&t==='baked')?'手机不建议 · 易被系统关闭':(mobile&&t==='baked-hd')?'手机不建议 · 易被系统关闭':(mobile&&t==='ultra')?'手机不建议 · 会被直接关闭':info.tag;
+  const descText=(mobile&&t==='fast')?'为手机精简的三维场景：中轴、主体殿宇和广场都在，能旋转、切机位、看全景，内存占用低，打开最快最稳。':(mobile&&t==='baked')?'完整宫城拼贴模型，画面更细，但所需显存超出手机浏览器额度，iOS / 安卓会反复关闭页面。请在电脑上使用。':(mobile&&t==='baked-hd')?'完整宫城加高清近景与雕塑，显存需求最高，手机会被系统直接关闭。请在电脑上使用。':info.desc;
   b.innerHTML=`<span class="tc-badge">${info.icon} ${badge}</span><h3>${info.name}</h3><span class="tc-tag">${tagText}</span><p>${descText}</p><span class="tc-meta"><span>三维资源分片约 ${mb} MB${cached?' · <b>已缓存</b>':''}</span><span class="tc-go">选这一档 →</span></span>`;
   b.onclick=()=>{
-   if(mobile&&t==='ultra'&&!b.dataset.confirm){b.dataset.confirm='1';const go=b.querySelector('.tc-go');if(go)go.textContent='再点一次确认（手机易闪退）';b.style.borderColor='#e08a5a';setTimeout(()=>{delete b.dataset.confirm;b.style.borderColor='';if(go)go.textContent='选这一档 →'},6000);return}
+   if(mobile&&(t==='ultra'||t==='baked'||t==='baked-hd')&&!b.dataset.confirm){b.dataset.confirm='1';const go=b.querySelector('.tc-go');if(go)go.textContent='再点一次确认（手机会被系统关闭）';b.style.borderColor='#e08a5a';setTimeout(()=>{delete b.dataset.confirm;b.style.borderColor='';if(go)go.textContent='选这一档 →'},6000);return}
    const u=new URL(location.href);u.searchParams.set('quality',t);location.replace(u)
   };
   grid.append(b);
  }
  const foot=document.createElement('div');foot.className='tc-foot';
- const cacheTier=bj?(mobile?'baked':(known.includes('baked-hd')?'baked-hd':'baked')):'ultra';
+ const cacheTier=bj?(mobile?'fast':(known.includes('baked-hd')?'baked-hd':'baked')):'ultra';
  foot.innerHTML=`<a class="tc-cache" href="../index.html?cache=1&city=${city}&tier=${cacheTier}">↓ 先去课前缓存</a><a href="../atlas/index.html?city=${city}&shot=${poster}">🖼 先看图览</a><a href="../index.html">← 返回目录</a>`;
- const note=document.createElement('p');note.className='tc-note';note.textContent='课前缓存＝把整档模型和贴图提前存到本机，上课时不用等。站内保留四档：最高画质、贴图模式（高清版）、贴图模式、轻量模式。电脑和核显笔记本优先选「贴图模式（高清版）」或「最高画质」；手机默认推荐「贴图模式」（新机可试「贴图模式（高清版）」自动兼容），老旧电脑优先选「贴图模式」；轻量模式仅作最低配兜底。';
+ const note=document.createElement('p');note.className='tc-note';note.textContent='课前缓存＝把整档模型和贴图提前存到本机，上课时不用等。站内保留四档：手机、贴图模式、贴图模式（高清版）、最高画质。手机端只建议选「手机」档，其余三档是完整宫城，所需显存超出 iPhone / 安卓浏览器额度，会被系统反复关闭。电脑和核显笔记本优先选「贴图模式」或「贴图模式（高清版）」；独显台式机可选「最高画质」。';
  wrap.append(intro,grid,foot,note);
  overlay.replaceChildren(wrap);
 }
@@ -174,7 +174,7 @@ function renderMobSafeCard(why){
    '<p style="margin:0 0 18px;color:#c9c2b4;font-size:13px">当前设备剩余内存不足，继续强开高档位会被 iOS / 安卓系统反复关闭网页（“重复出现问题”）。我们已停止自动重载。若后台开了很多网页或应用，可先清理后台。</p>';
   const mkBtn=(text,params,bg,color)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.style.cssText=`display:block;width:100%;margin:10px 0;padding:13px 14px;border:0;border-radius:10px;font-weight:700;font-size:15px;background:${bg};color:${color};cursor:pointer`;b.onclick=()=>{mobWriteLedger({tier:params.quality,rung:mobRungOf(params.quality,new URLSearchParams(params)),state:'user',t0:Date.now(),chain:0});location.href=mobUrlFor(params).href};wrap.appendChild(b)};
   mkBtn('再试一次贴图模式',{quality:'baked'},'#e8d5a7','#182f2a');
-  mkBtn('进入轻量模式（最轻最快）',{quality:'fast'},'#2c4a44','#fff6df');
+  mkBtn('进入「手机」档（最稳）',{quality:'fast'},'#2c4a44','#fff6df');
   const links=document.createElement('div');links.style.cssText='margin-top:14px;display:flex;justify-content:center;gap:20px;font-size:13px';
   const a1=document.createElement('a');a1.textContent='先看图览';a1.href='../atlas/index.html?city='+city+'&shot='+poster;a1.style.color='#f2ead8';
   const a2=document.createElement('a');a2.textContent='返回目录';a2.href='../index.html';a2.style.color='#f2ead8';
@@ -401,7 +401,7 @@ $('cinema-canvas').addEventListener('webglcontextlost',e=>{
    let retried=false;try{retried=sessionStorage.getItem('tc_ctx_retry')==='1';if(!retried)sessionStorage.setItem('tc_ctx_retry','1')}catch(_){}
    if(window.TCMobStep){box.textContent='正在切换低内存画质以恢复画面…';window.TCMobStep('ctxlost-12s');return}
    if(!retried){box.textContent='正在自动重新载入场景…';location.reload()}
-   else{box.remove();fail(Error('图形上下文未恢复，请重新载入，或改用轻量模式'))}
+   else{box.remove();fail(Error('图形上下文未恢复，请重新载入，或改用「手机」档'))}
   },(window.TC&&window.TC.mobile)?2200:12000);
   return
  }

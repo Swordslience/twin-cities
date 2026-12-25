@@ -1966,8 +1966,8 @@ btnAudio?.addEventListener('click', async () => {
   updateAudioBtn();
 });
 
-const tierLabels = { 'baked-hd': '🖼 贴图模式（高清版）', baked: '🖼 贴图模式', ultra: '🏔 最高画质', fast: '⚡ 轻量模式' };
-const tierShort = { 'baked-hd': '贴图模式（高清版）', baked: '贴图模式', ultra: '最高画质', fast: '轻量模式' };
+const tierLabels = { 'baked-hd': '🖼 贴图模式（高清版）', baked: '🖼 贴图模式', ultra: '🏔 最高画质', fast: '📱 手机' };
+const tierShort = { 'baked-hd': '贴图模式（高清版）', baked: '贴图模式', ultra: '最高画质', fast: '手机' };
 const tierOrder = ['ultra', 'baked-hd', 'baked', 'fast'];
 if (btnQuality) {
   const currentTier = TC.tier || QUALITY_TIER;
@@ -2470,8 +2470,8 @@ const tools=$id('tools-toggle');tools.onclick=()=>{const on=document.body.classL
 document.querySelector('.top-actions').addEventListener('click',()=>document.body.classList.remove('tools-open'));
 $id('chapter-cover').href='../index.html?city='+TC.city;
 $id('atlas-button').onclick=()=>location.assign('../atlas/index.html?city='+TC.city+'&shot='+currentShotId+'&quality='+(TC.tier||TC.quality));
-$id('btn-thermal').textContent='双城对读';$id('btn-thermal').title='打开轻量对读页';
-$id('btn-quality').textContent=({'baked-hd':'🖼 贴图模式（高清版）',baked:'🖼 贴图模式',fast:'⚡ 轻量模式',ultra:'🏔 最高画质'})[TC.tier||QUALITY_TIER]||'🏔 最高画质';
+$id('btn-thermal').textContent='双城对读';$id('btn-thermal').title='打开双城对读页';
+$id('btn-quality').textContent=({'baked-hd':'🖼 贴图模式（高清版）',baked:'🖼 贴图模式',fast:'📱 手机',ultra:'🏔 最高画质'})[TC.tier||QUALITY_TIER]||'🏔 最高画质';
 if(TC.fixed){
   for(const id of ['btn-quality','btn-thermal','btn-pano'])$id(id).style.setProperty('display','none','important');
   $id('chapter-cover').href='../atlas/index.html?city='+TC.city+'&quality='+(TC.tier||TC.quality);
