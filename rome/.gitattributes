@@ -1,0 +1,2 @@
+# 不让 git 改写换行：本目录有二进制几何包（.bin / .blend / .webp）与精确到字节的 SHA256.txt
+* -text
