@@ -539,6 +539,7 @@ function backup(why){
  try{
   const key=params.get('sample'),d=Number(params.get('range'))||0;
   ctx=await setup(progress,Object.hasOwn(presets,key)?key==='arch'||key==='carve'||key==='figures':zoneFor(start)==='arch');
+  window.__audit=ctx;
   if(resident && (start<houses||start===overview||Object.hasOwn(presets,key))){
    progress(95,'准备公寓、商铺与列柱庭院');
    await ensure('homes').catch(()=>{resident=false;atlas.deferred();toast('暂时显示普通街区。选择民居可重试。')});

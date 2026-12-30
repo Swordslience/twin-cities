@@ -2,6 +2,17 @@
 
 罗马城「城市功能」读图页的本轮精修：斗兽场一侧的广场上新增「广场巨像」机位，广场喷泉的锥顶换成了 94 股独立立体水流。本轮只更新**最高画质**与**贴图高清**两档（自包含单文件 HTML），其余档位沿用上一版页面。
 
+> **2026-12-30 更新 · 全城换树精修（含凯旋门门前广场去 3 树）**：全城的地中海柏换用新的 T06 柏树模型（`assets/grove/`，内嵌进单文件），并按用户指定去掉凯旋门门前广场挡视野的 3 棵树（宽冠伞松 1 株 + 高柏、矮柏各 1 株，仅此 3 株，其余伞松一律保留不动）。本次只更新最高画质与贴图高清两档，新成品在 Release [`rome-2026-12-30`](https://github.com/Swordslience/twin-cities/releases/tag/rome-2026-12-30)：
+>
+> | 本地文件名 | Release 附件名 | 体积 | SHA-256 |
+> |---|---|---:|---|
+> | `81_罗马_巨像与喷泉_最高画质_全城换树精修版.html` | `rome-2026-12-30-ultra.html` | 170,670,115 B（162.76 MiB） | `8aeee72ff288ee13e999fa687fc0783471178b5dffbc9250a59dbf8ab0a30cdf` |
+> | `82_罗马_巨像与喷泉_贴图高清_全城换树精修版.html` | `rome-2026-12-30-hd.html` | 145,622,179 B（138.88 MiB） | `cfff426a927d9659d57a00a585a00bd8cd0e5a0eddb336152ac03fbb0b03612c` |
+>
+> 换树实现：`src/grove.js`（新柏树园/阴影槽位与屏蔽槽位）、`src/treeKit.js` + `src/treeAssets.js`（读取 `<script data-grove>` 内嵌 GLB）；`src/scene.js` 在 `prepare()` 里按 `REMOVED_TREES`（339→[41]、342→[20]、337→[45]）跳过这 3 个实例，并把 `GROVE_HIDDEN_SLOTS`（131、45）传给 `createRomeGrove`；主渲染、全部阴影 pass 与流畅／均衡回退档同步屏蔽。改前改后对照见 `docs/凯旋门门前广场_去3树_改前改后.jpg`。
+>
+> 下文是 2026-12-29「广场巨像与锥顶水流」版本的说明（成品仍保留在 Release `rome-2026-12-29`）。
+
 在线查看（国内 CDN，腾讯云 COS · 上海）：
 
 | 入口 | 地址 |
@@ -68,7 +79,7 @@
 ## 这个目录里有什么
 
 ```
-src/                  最终 26 个模块（esbuild 入口 main.js；含 colossus.js / plaza.js / scene.js …）
+src/                  最终 29 个模块（esbuild 入口 main.js；含 colossus.js / plaza.js / scene.js / grove.js …）
 build/                组装与建模脚本
   assemble.cjs          把源码打包并嵌入 78/79 基座 → 81/82 两档成品（带 stills 参数时嵌入新机位图览）
   base78/               上一轮（喷泉动态精修）的源码基线；assemble 先铺底再打补丁
@@ -84,8 +95,10 @@ build/                组装与建模脚本
 assets/
   sol-ultra.bin / sol-hd.bin（+ .json）  巨像几何与贴图包（两档）
   stills/               新机位图览静帧（ultra / hd 的 22·23·24·60 号机位，webp）
+  grove/                2026-12-30 换树：地中海柏 GLB（两档各内嵌 2 个）与 TreeGen LICENSE
 docs/
   实景复核_巨像与喷泉.jpg   离线网页实景复核拼图
+  凯旋门门前广场_去3树_改前改后.jpg   2026-12-30 改前（左）改后（右）对照（上排最高画质 / 下排贴图高清）
   check81.json / check82.json   两档的水流动态验收记录
   screenshots/          README 用的线上截图
 ```
@@ -109,6 +122,8 @@ node assemble.cjs stills
 
 2026-12-29 复核：用本目录内容在临时目录重建出的 81 / 82 与 CDN 上的发布成品 SHA-256 完全相同。
 
+2026-12-30 全城换树版：以 12-29 的 81 / 82（Release `rome-2026-12-29`）为底，把末尾 `<script>…</script>` 换成用本目录 `src/`（入口 `main.js`，含新增的 `grove.js` / `treeKit.js` / `treeAssets.js`）esbuild 打包的脚本，并在 `<script>` 前插入两个 `<script type="application/octet-stream" data-grove="…">`（`assets/grove/italian-cypress-mature-1.glb` 与 `-2.glb` 的 base64）及许可注释。这样打出的两档与 Release `rome-2026-12-30` 附件逐字节一致。`build/assemble.cjs` 仍是 12-29 的流程，未改。
+
 ## 来源与说明
 
 - 太阳神巨像（Colossus of Sol）是**教学性质的艺术复原**：没有实物留存，姿态、比例与左肘下的支柱、基座都只是示意；讲解词里已注明「左肘下的支柱与基座为艺术复原」。Tripo 母模与 `Sol81.blend` 为本项目自有素材。
@@ -117,4 +132,4 @@ node assemble.cjs stills
 
 ---
 
-版本：rome-2026-12-29（罗马篇 · 广场巨像与锥顶水流）
+版本：rome-2026-12-30（罗马篇 · 全城换树精修）

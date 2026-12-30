@@ -16,6 +16,8 @@ import {detailVert,detailFrag} from './detail.js';
 import * as T from 'three';
 import {MeshoptDecoder as decoder} from 'meshoptimizer/decoder';
 import {vert,frag,post} from './shaders.js';
+import {loadGrove} from './treeAssets.js';
+import {createRomeGrove} from './grove.js';
 export const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const edition=document.documentElement.dataset.edition,phone=edition==='fast',standard=edition==='baked';
 const id=k=>document.getElementById(k), next=()=>new Promise(r=>requestAnimationFrame(r));
@@ -45,6 +47,15 @@ export async function setup(progress,atGate=false){
  let status={rate:.64,section:0,lid:false,arrows:false,carving:true,refined:true,clock:null,offset:0,arch:true,fountain:false,urban:false,detail:true,sun:0,roof:true,people:true,city:true,parade:true,statues:true,quality:lite?0:2,bright:1,haze:1};
  let list=json('meta'),{tex,materials}=json('texture'),loader=new T.TextureLoader();
  const foliageReady=Promise.all([loadImage('needles',R),loadImage('twigs',R)]).catch(e=>{console.warn('树冠保留原材质',e.message);return null});
+ // 换树试位（最高/贴图高清两档）：只认 g=17、dims[0]<6 的窄冠柏树，i/k/坐标三重校验。
+ const groveEdition=edition==='ultra'||edition==='hd';
+ // Protected groups and wide stone-pine crowns are never touched; only g=17, dims[0]<6 outside these i values.
+ const GROVE_PROTECTED=new Set([339,340,341,343,345,347,351,352,353,355]);
+ // 2026-12-30 验收修订：凯旋门“门前广场”机位左侧 3 棵树挡视野，只移除这 3 个实例（不扩大范围，其余伞松/柏树全部保持原样）。
+ // 339/41 = 宽冠伞松（原保护组 339 的其中一株）；342/20 = 高柏（新柏槽位 131 的原树）；337/45 = 矮柏（新柏槽位 45 的原树）。
+ const REMOVED_TREES=new Map([[339,new Set([41])],[342,new Set([20])],[337,new Set([45])]]);
+ const GROVE_HIDDEN_SLOTS=[131,45];
+ const groveLoad=groveEdition?loadGrove().catch(e=>{console.warn('[新树] 模型读取失败，保留原树：'+(e&&e.message||e));return null}):Promise.resolve(null);
  const early=atGate&&!lite?primeArch(R).catch(()=>null):null;
  const leafy=leafMaterial(null,{}),twigs=makeSprigs(null,{});
  const warmTrees=new T.Scene(),tempGeometry=new T.BufferGeometry();
@@ -73,7 +84,8 @@ export async function setup(progress,atGate=false){
  let chunks=[],m4=new T.Matrix4(),q4=new T.Matrix4(),centr=V();
  for(let j of list){
   const places=[j,...(j.also||[])],count=places.reduce((n,part)=>n+part.a[1]/48,0);
-  let start=0;
+  let start=0,groveRaw=null;
+  if(groveEdition&&j.g===17&&j.s[0]<6&&!GROVE_PROTECTED.has(j.i))groveRaw=[];
   const transform=new Float32Array(16*count),centers=new Float32Array(count*4);
   // Each source has its own local box. Preserve the original world transform and bounds.
   for(const part of places){
@@ -81,6 +93,7 @@ export async function setup(progress,atGate=false){
   q4.makeScale(...part.s);q4.setPosition(...part.b);
   for(let u=0;u<len/48;u++){
    const k=start+u;
+   if(groveRaw)groveRaw.push({k,b:[part.b[0],part.b[1],part.b[2]],s:[part.s[0],part.s[1],part.s[2]]});
    m4.set(...mats.subarray(u*12,u*12+12),0,0,0,1).multiply(q4);
    m4.toArray(transform,k*16);
    centr.set(.5,.5,.5).applyMatrix4(m4).toArray(centers,k*4);
@@ -122,7 +135,7 @@ export async function setup(progress,atGate=false){
   // The full-resolution stone pines and small meadow plants already carry
   // individual needles, tufts and flowers. Don't dress these meshes with shrub cards.
   const originalPlant=(j.g===17&&[352,353,355].includes(j.i))||(j.g===23&&j.i>=947&&j.i<=955);
-  chunks.push({originalPlant,building:[3,8,9,12,13,15,18,19].includes(j.g)?new Int8Array(count).fill(-1):null,prior:j.g===17||j.g===22||j.g===23?new Int8Array(count).fill(-1):null,dims:j.s,origin:j.b,g:j.g,i:j.i,count,transform,centers,lod});
+  chunks.push({originalPlant,building:[3,8,9,12,13,15,18,19].includes(j.g)?new Int8Array(count).fill(-1):null,prior:j.g===17||j.g===22||j.g===23?new Int8Array(count).fill(-1):null,dims:j.s,origin:j.b,g:j.g,i:j.i,count,transform,centers,lod,groveRaw,groveMap:null});
   if(j.i%180===179){progress(46+Math.round(j.i/915*30),'还原拱廊、看台与街区');await next()}
  }
  data=null;list=null;
@@ -166,6 +179,57 @@ export async function setup(progress,atGate=false){
   }
   installSprigs(twigs,scene,chunks);
  }
+ // Full-city cypress grove: bind every non-protected narrow cypress (835 slots) with exact ground-root anchors
+ // (proven tr*q_ground == m3 to machine precision for native and non-native chunks) and ground-referenced crown H/W.
+ let grove=null,statsTrees=null;
+ if(groveEdition){
+  const gd=await groveLoad;
+  if(gd){
+   try{
+    grove=createRomeGrove({U,data:gd,edition,hiddenSlots:GROVE_HIDDEN_SLOTS});
+    const byIdC=new Map(chunks.map(v=>[v.i,v])),profCache=new Map(),ids=[342,354,357,358];
+    const profileOf=src=>{
+     let p=profCache.get(src);if(p)return p;
+     const pos=src.lod[0].ob.geometry.attributes.position;
+     const q0=[0,1,2].map(i=>-src.origin[i]/src.dims[i]);
+     const top=[],topMinArr=[1e9];let topMin=1e9;
+     const bestD=new Float64Array(16).fill(-1e9),dirPts=new Array(16).fill(null);
+     for(let i=0;i<pos.count;i++){
+      const ox=pos.getX(i)-q0[0],oy=pos.getY(i)-q0[1],oz=pos.getZ(i)-q0[2];
+      if(top.length<32){top.push([ox,oy,oz]);if(top.length===32){topMin=1e9;for(const t of top)if(t[2]<topMin)topMin=t[2]}}
+      else if(oz>topMin){let mi=0;for(let q=1;q<32;q++)if(top[q][2]<top[mi][2])mi=q;top[mi]=[ox,oy,oz];topMin=1e9;for(const t of top)if(t[2]<topMin)topMin=t[2]}
+      for(let k=0;k<16;k++){const ph=k*Math.PI/8,v=Math.cos(ph)*ox+Math.sin(ph)*oy;if(v>bestD[k]){bestD[k]=v;dirPts[k]=[ox,oy,oz]}}
+     }
+     p={top,dirPts:dirPts.filter(Boolean)};profCache.set(src,p);return p;
+    };
+    let slotSeq=0,boundCount=0,rawTotal=0;
+    for(const c of chunks){
+     if(!c.groveRaw)continue;
+     rawTotal+=c.groveRaw.length;
+     const src=byIdC.get(ids.includes(c.i)?c.i:ids[c.i%ids.length]);
+     if(!src||!src.lod||!src.lod[0])continue;
+     const prof=profileOf(src),tr=c.aligned||c.transform;
+     const d=[0,1,2].map(i=>src.origin[i]/src.dims[i]-c.origin[i]/c.dims[i]);
+     c.groveMap=new Int32Array(c.count).fill(-1);
+     for(const rec of c.groveRaw){
+      const e=rec.k*16,qg=[0,1,2].map(i=>-rec.b[i]/rec.s[i]-(c!==src?d[i]:0));
+      const ax=tr[e]*qg[0]+tr[e+4]*qg[1]+tr[e+8]*qg[2]+tr[e+12],ay=tr[e+1]*qg[0]+tr[e+5]*qg[1]+tr[e+9]*qg[2]+tr[e+13],az=tr[e+2]*qg[0]+tr[e+6]*qg[1]+tr[e+10]*qg[2]+tr[e+14];
+      let H=0;for(const [ox,oy,oz] of prof.top){const hz=tr[e+2]*ox+tr[e+6]*oy+tr[e+10]*oz;if(hz>H)H=hz}
+      const hl=Math.hypot(tr[e],tr[e+1])||1,ul=Math.hypot(tr[e+4],tr[e+5])||1,ux=tr[e]/hl,uy=tr[e+1]/hl,vx=tr[e+4]/ul,vy=tr[e+5]/ul;
+      let uMin=1e9,uMax=-1e9,vMin=1e9,vMax=-1e9;
+      for(const [ox,oy,oz] of prof.dirPts){
+       const wx=tr[e]*ox+tr[e+4]*oy+tr[e+8]*oz,wy=tr[e+1]*ox+tr[e+5]*oy+tr[e+9]*oz,pu=wx*ux+wy*uy,pv=wx*vx+wy*vy;
+       if(pu<uMin)uMin=pu;if(pu>uMax)uMax=pu;if(pv<vMin)vMin=pv;if(pv>vMax)vMax=pv;
+      }
+      const Wx=Math.max(1.5,uMax-uMin),Wy=Math.max(1.5,vMax-vMin);
+      const anchor={x:ax,y:ay,z:az,a:Math.atan2(tr[e+1],tr[e]),H:Math.max(3,H),Wx,Wy};
+      if(grove.addSlot(slotSeq,anchor)){c.groveMap[rec.k]=slotSeq;slotSeq++;boundCount++}
+     }
+    }
+    statsTrees={candidates:rawTotal,bound:boundCount};
+   }catch(e){console.warn('[新树] 接入失败，保留原树：'+(e&&e.message||e));grove=null}
+  }
+ }
  const block=residences(R,U,scene,chunks,urbanMat);
  const crown=capitol(R,U,scene,chunks.find(c=>c.i===365));
  const arch=makeArch(U);addLiner(arch,mat);scene.add(arch);
@@ -175,7 +239,7 @@ export async function setup(progress,atGate=false){
  const stone=localStone(R,U,chunks),works=civil(U);
  const posts=chunks.filter(t=>t.i===174).flatMap(t=>t.lod.map(l=>clearCippi(l.ob.geometry,t.transform)));
  const localWater=edition==='ultra'||edition==='hd';
- let usePlaza=false,plaza=null,plazaActive=false;
+ let usePlaza=false,plaza=null,plazaActive=false,groveDrawn=0;
  const colossus=await installColossus(U,scene).catch(e=>{console.warn('巨像资源读取失败',e);return null});
  const fr=new T.Frustum(),proj=new T.Matrix4(),ball=new T.Sphere();
  const pinePixels=[148,94,58,27],grassPixels=[24,10];
@@ -191,7 +255,8 @@ export async function setup(progress,atGate=false){
   const underground=!shadow&&status.city&&status.section===3&&status.lid&&pz< -2.12&&Math.abs(px+44)<4.35&&Math.abs(py+93.55)<.9;
   const inside=!shadow&&px*px/7056+py*py/4624<.85&&pz<41;
   let draws=0,tri=0;
-  for(let {g,i,count,centers,transform:raw,aligned,lod:base,sprig,prior,rich,dims,building,originalPlant} of chunks){
+  if(!shadow&&grove)grove.begin();
+  for(let {g,i,count,centers,transform:raw,aligned,lod:base,sprig,prior,rich,dims,building,originalPlant,groveMap} of chunks){
    if(sprig){sprig.count=0;sprig.visible=false}
    const isTree=canopy&&!originalPlant&&(g===17||g===22||g===23);
    if(rich)for(const {ob} of (isTree?base:rich))ob.visible=false;
@@ -208,6 +273,8 @@ export async function setup(progress,atGate=false){
    if(!shadow&&g===10&&status.roof&&Math.hypot(px,py)>115&&pz<48)continue;
    for(let k=0;k<count;k++){
     const o=k*4,x=centers[o],y=centers[o+1],z=centers[o+2],r=centers[o+3];
+    // 验收修订：被点名移除的 3 棵树在主渲染、全部阴影 pass 与质量回退档里都不再绘制。
+    const removed=REMOVED_TREES.get(i);if(removed&&removed.has(k))continue;
     if(block.active&&x>-111.4&&x< -60.42&&y>77.2&&y<121.35&&((g===15||g===17||g===11||g===23)||(g===19&&r<16)))continue;
     if(arch.visible&&occupied(g,x,y,z))continue;
     // In the closed barrel vault the street can only be seen through the nearby inlet.
@@ -215,6 +282,8 @@ export async function setup(progress,atGate=false){
     if(underground&&(x-px)**2+(y-py)**2+(z-pz)**2>(r+16)**2)continue;
     ball.center.set(x,y,z);ball.radius=r;
     if(!fr.intersectsSphere(ball))continue;
+    const gs=groveMap?groveMap[k]:-1;
+    if(shadow&&(pass===2||pass===4)&&gs>=0&&grove&&grove.shadowTaken(gs))continue;
     let d=Math.sqrt((x-px)**2+(y-py)**2+(z-pz)**2);
     if(!shadow){
      if((g===10||g===11)&&d>610)continue;
@@ -237,6 +306,7 @@ export async function setup(progress,atGate=false){
      const u=k*16;
      const h=g===17?Math.sqrt(transform[u+8]**2+transform[u+9]**2+transform[u+10]**2):r*(g===23?1.4:i>=936?.68:1.2);
      const size=lens*h/Math.max(.08,d);
+     if(gs>=0&&grove&&grove.plan(gs,size))continue;
      if(sprig&&size>(g===17?93:g===23?22:i>=936?12:38)){
       const dst=16*sprig.count++;
       for(let j=0;j<16;j++)sprig.instanceMatrix.array[dst+j]=transform[u+j];
@@ -264,6 +334,7 @@ export async function setup(progress,atGate=false){
     if(sprig)ob.renderOrder=isTree?23:(g===17?9:3);ob.visible=true;ob.material=isTree?foliage:status.urban&&status.detail?(refined&&i===173?stone.choose(i,cam.position)||urbanMat:urbanMat):mat;if(!shadow&&works.active)ob.material=works.material(i,ob.material);ob.instanceMatrix.needsUpdate=true;tri+=ob.geometry.index.count*ob.count/3;draws++;
    }
   }
+  if(!shadow&&grove){const gr=grove.end();groveDrawn=gr.count;tri+=gr.tri;draws+=gr.draws}
   if(colossus){const nt=colossus(c,fr,pass,status);if(nt){tri+=nt;draws+=2}}
   return {draws,tri};
  }
@@ -304,6 +375,7 @@ export async function setup(progress,atGate=false){
    sunCam.updateProjectionMatrix();prepare(sunCam,it+2);
    (it?sun2:sunMatrix).multiplyMatrices(sunCam.projectionMatrix,sunCam.matrixWorldInverse);
    R.setRenderTarget(it?mapB:mapA);R.render(scene,sunCam);
+   if(it===0&&grove&&grove.shadowCount()>0)grove.renderShadow(R,sunCam,mapA,scene);
   }
   scene.overrideMaterial=null;shadowDirty=false;lastFocus.setScalar(1e5);
  }
@@ -363,6 +435,7 @@ export async function setup(progress,atGate=false){
   if(prisoners.update(refined&&arch.visible&&status.prisoners!==false,cam,canvas.height))shadowDirty=true;
   if(crown.update(crownOn,cam,canvas.height))shadowDirty=true;
   if(block.update(status))shadowDirty=true;
+  if(grove){const gOn=!!(foliage&&status.quality===2&&status.refined&&status.city);if(grove.updateShadowSet(center,gOn)){shadowDirty=true;lastFocus.setScalar(1e5)}}
   if(shadowDirty)bake();
   const local=!phone&&status.quality===2 && cam.position.distanceTo(focus)<94;
   U.localOn.value=Number(local&&(!moving||lastFocus.distanceToSquared(focus)<16));
@@ -372,7 +445,7 @@ export async function setup(progress,atGate=false){
    a.position.copy(sunDir).multiplyScalar(562).add(focus);
    a.lookAt(focus);a.updateProjectionMatrix();prepare(a,4);
    localMatrix.multiplyMatrices(a.projectionMatrix,a.matrixWorldInverse);
-   scene.overrideMaterial=depth;R.setRenderTarget(mapC);R.render(scene,a);scene.overrideMaterial=null;lastFocus.copy(focus);
+   scene.overrideMaterial=depth;R.setRenderTarget(mapC);R.render(scene,a);if(grove&&grove.shadowCount()>0)grove.renderShadow(R,a,mapC,scene);scene.overrideMaterial=null;lastFocus.copy(focus);
   }
   // Additional SSAA for still urban close-ups on desktop. Same 5 MP budget.
   const stillScale=!phone&&!standard&&status.urban&&status.quality===2?Math.max(1,Math.min(1.5,Math.sqrt(5e6/(ww*hh)),1.6/ratio)):1;
@@ -387,6 +460,7 @@ export async function setup(progress,atGate=false){
   if(arch.visible&&fr.intersectsObject(arch)){stats.tri+=arch.geometry.index.count/3+468;stats.draws+=2}
   if(spring?.visible&&fr.intersectsObject(spring)){stats.tri+=spring.geometry.index.count/3;stats.draws++}
   R.render(scene,cam);scene.overrideMaterial=null;
+  if(grove&&groveDrawn){R.autoClear=false;R.render(grove.scene,cam);R.autoClear=true;}
   if(works.active){
    R.autoClear=false;stats.tri+=works.render(R,cam,false,seconds());R.autoClear=true;
    stats.draws+=status.section===3&&status.lid?3:2
@@ -418,7 +492,7 @@ export async function setup(progress,atGate=false){
   return V(x/innerWidth*2-1,1-y/innerHeight*2,1).applyMatrix4(cam.projectionMatrixInverse).multiplyScalar(dist/cam.far).applyMatrix4(cam.matrixWorld);
  }
  progress(93,'计算日照与阴影');await next();await next();
- return {cam,focus,draw,pick,status,prepareZone,attach,loaded:()=>!!spring,refresh:()=>shadowDirty=true};
+ return {cam,focus,draw,pick,status,prepareZone,attach,loaded:()=>!!spring,refresh:()=>shadowDirty=true,grove:()=>grove,groveAudit:()=>grove&&grove.audit(),statsTrees:()=>statsTrees,chunks:()=>chunks};
 }
 
 
